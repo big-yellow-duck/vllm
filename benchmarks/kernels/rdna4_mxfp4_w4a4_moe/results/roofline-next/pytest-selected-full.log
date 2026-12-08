@@ -1,0 +1,46 @@
+/work/vllm/vllm/__init__.py:7: RuntimeWarning: Failed to read commit hash:
+No module named 'vllm._version'
+  from .version import __version__, __version_tuple__  # isort:skip
+W1208 12:11:22.360378       1 agent.cpp:157] Attempt to enable hip visibility for agent-1 which is not visible to HSA (ROCR)
+[92mSuccessfully preprocessed all matching files.[0m
+/usr/local/lib/python3.14/dist-packages/pytest_asyncio/plugin.py:299: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the "fixture" caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 57%]
+......................................................                   [100%]
+=============================== warnings summary ===============================
+../usr/local/lib/python3.14/dist-packages/_pytest/config/__init__.py:1507
+  /usr/local/lib/python3.14/dist-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; anyio
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+../usr/local/lib/python3.14/dist-packages/anyio/pytest_plugin.py:14
+  /usr/local/lib/python3.14/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+tests/kernels/moe/test_rdna4_mxfp4_w4a4_moe.py: 156 warnings
+  /usr/local/lib/python3.14/dist-packages/triton/compiler/code_generator.py:643: DeprecationWarning: AnnAssign.__init__ missing 1 required positional argument: 'simple'. This will become an error in Python 3.15.
+    init_node = ast.AnnAssign(target=st_target, value=default_value, annotation=annotation)
+
+tests/kernels/moe/test_rdna4_mxfp4_w4a4_moe.py::test_rdna4_mxfp4_experts_match_emulation[1-64-2048-256-8-topk]
+  /usr/local/lib/python3.14/dist-packages/aiter/ops/asm/mla_decode_v4.py:67: DeprecationWarning: Due to '_pack_', the 'MlaV4KernelArgsPreload' Structure will use memory layout compatible with MSVC (Windows). If this is intended, set _layout_ to 'ms'. The implicit default is deprecated and slated to become an error in Python 3.19.
+    class MlaV4KernelArgsPreload(ctypes.Structure):
+
+tests/kernels/moe/test_rdna4_mxfp4_w4a4_moe.py::test_rdna4_mxfp4_experts_match_emulation[1-64-2048-256-8-topk]
+  /usr/local/lib/python3.14/dist-packages/aiter/ops/asm/mla_decode_v4.py:101: DeprecationWarning: Due to '_pack_', the 'MlaV4KernelArgsLegacy' Structure will use memory layout compatible with MSVC (Windows). If this is intended, set _layout_ to 'ms'. The implicit default is deprecated and slated to become an error in Python 3.19.
+    class MlaV4KernelArgsLegacy(ctypes.Structure):
+
+tests/kernels/moe/test_rdna4_mxfp4_w4a4_moe.py::test_rdna4_mxfp4_experts_match_emulation[1-64-2048-256-8-topk]
+  /usr/local/lib/python3.14/dist-packages/aiter/ops/asm/mla_decode_v4.py:156: DeprecationWarning: Due to '_pack_', the 'MlaV4PsKernelArgs' Structure will use memory layout compatible with MSVC (Windows). If this is intended, set _layout_ to 'ms'. The implicit default is deprecated and slated to become an error in Python 3.19.
+    class MlaV4PsKernelArgs(ctypes.Structure):
+
+tests/kernels/moe/test_rdna4_mxfp4_w4a4_moe.py: 52 warnings
+  /usr/local/lib/python3.14/dist-packages/flydsl/compiler/ast_rewriter.py:482: DeprecationWarning: Assigning a code object of non-matching type is deprecated (e.g., from a generator to a plain function)
+    f.__code__ = new_f_code_o
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+126 passed, 2 deselected, 213 warnings in 94.67s (0:01:34)
+<sys>:0: DeprecationWarning: builtin type swigvarlink has no __module__ attribute

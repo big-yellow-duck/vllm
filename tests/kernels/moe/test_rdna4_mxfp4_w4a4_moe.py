@@ -19,6 +19,9 @@ import torch
 from vllm.model_executor.layers.fused_moe.experts.ocp_mx_emulation_moe import (
     OCP_MXQuantizationEmulationTritonExperts,
 )
+from vllm.model_executor.layers.fused_moe.experts.rdna4_mxfp4_w4a4_moe_config import (
+    GemmPipeline,
+)
 from vllm.model_executor.layers.fused_moe.oracle.mxfp4 import (
     Mxfp4MoeBackend,
     backend_to_kernel_cls,
@@ -195,9 +198,9 @@ def _spy_prefill(monkeypatch):
     calls = []
     moe = rdna4_mxfp4_w4a4_moe_flydsl.mxfp4_moe
 
-    def spy(*args):
+    def spy(*args, **kwargs):
         calls.append(args[0].size(0))
-        return moe(*args)
+        return moe(*args, **kwargs)
 
     monkeypatch.setattr(rdna4_mxfp4_w4a4_moe_flydsl, "mxfp4_moe", spy)
     return calls
@@ -350,7 +353,9 @@ def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, bm):
     )
 
     E, N, _ = w_scale.shape
-    sorted_ids, expert_ids, _ = moe_align_block_size(topk_ids, bm, E)
+    sorted_ids, expert_ids, _ = moe_align_block_size(
+        topk_ids, bm, E, pad_sorted_ids=True
+    )
     a4 = a_scale.to(torch.int32).view(a_scale.size(0), -1, 4)
     span = torch.where(a4.amax(-1) >= 7, a4.amax(-1) - a4.amin(-1), 99)
     sid = sorted_ids[: expert_ids.numel() * bm].view(-1, bm).long()
@@ -369,10 +374,86 @@ def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, bm):
 
 
 @rdna4_only
+@pytest.mark.parametrize(
+    "shape,schedule",
+    [
+        pytest.param((2048, 256), {}, id="pr"),
+        pytest.param((2048, 256), {"lds_layout": "swizzled"}, id="swizzled"),
+        pytest.param(
+            (2048, 256),
+            {"lds_layout": "swizzled", "waves": 2, "down_wave_columns": 32},
+            id="narrow-down",
+        ),
+        pytest.param(
+            (1920, 384),
+            {
+                "lds_layout": "swizzled",
+                "waves": 2,
+                "gate_up_pipeline": GemmPipeline(
+                    lds_buffers=2, skip_terminal_stage=True
+                ),
+                "down_pipeline": GemmPipeline(lds_buffers=2, skip_terminal_stage=True),
+                "max_gate_up_tiles": 2,
+            },
+            id="odd-k-double-buffer",
+        ),
+        pytest.param(
+            (2048, 256),
+            {"lds_layout": "swizzled", "fuse_down_reduce": False},
+            id="separate-reduce",
+        ),
+        pytest.param(
+            (2048, 256),
+            {
+                "lds_layout": "swizzled",
+                "down_wave_columns": 32,
+                "down_pipeline": GemmPipeline(prefetch_next_chunk=False),
+            },
+            id="post-compute-load",
+        ),
+        pytest.param(
+            (1920, 384),
+            {
+                "lds_layout": "swizzled",
+                "waves": 2,
+                "gate_up_pipeline": GemmPipeline(unroll_k32=False),
+                "down_pipeline": GemmPipeline(unroll_k32=False),
+            },
+            id="k32-loop",
+        ),
+        pytest.param(
+            (2048, 256),
+            {
+                "lds_layout": "swizzled",
+                "down_pipeline": GemmPipeline(skip_terminal_stage=True),
+                "reuse_down_activations": True,
+                "wave_down_reduce": True,
+                "pack_down_slots": True,
+                "gate_activation_lut": True,
+            },
+            id="resident-k256-packed-slots",
+        ),
+        pytest.param(
+            (2048, 128),
+            {
+                "lds_layout": "swizzled",
+                "waves": 2,
+                "down_wave_columns": 32,
+                "max_down_groups": 8,
+                "down_pipeline": GemmPipeline(skip_terminal_stage=True),
+                "reuse_down_activations": True,
+                "wave_down_reduce": True,
+                "pack_down_slots": True,
+                "gate_activation_lut": True,
+            },
+            id="resident-k128-packed-slots-eight-groups",
+        ),
+    ],
+)
 @pytest.mark.parametrize("w_span", [3, 11, 12])
 @pytest.mark.parametrize("spread", [0, 24])
 @torch.inference_mode()
-def test_rdna4_mxfp4_prefill_matches_block_order_model(spread, w_span):
+def test_rdna4_mxfp4_prefill_matches_block_order_model(spread, w_span, shape, schedule):
     """The prefill kernels compute exactly this: activations quantized as
     Quark's qdq_mxfp4, exact 32-element block sums added in K order in fp32
     (gate_up from a rotated start, chaining a chunk where its exponents
@@ -384,13 +465,18 @@ def test_rdna4_mxfp4_prefill_matches_block_order_model(spread, w_span):
     is past what w_fold_ref folds."""
     import vllm._custom_ops as ops
     from vllm.model_executor.layers.fused_moe.experts import (
+        rdna4_mxfp4_w4a4_moe_config as prefill_config,
+    )
+    from vllm.model_executor.layers.fused_moe.experts import (
         rdna4_mxfp4_w4a4_moe_flydsl as fly,
     )
     from vllm.model_executor.layers.quantization.utils.mxfp4_utils import (
         quant_dequant_mxfp4,
     )
 
-    E, H, inter, top_k, M = 16, 2048, 256, 4, 300
+    config = prefill_config.PrefillConfig(**schedule)
+    H, inter = shape
+    E, top_k, M = 16, 4, 301
     gen = torch.Generator().manual_seed(6)
     w13, s13 = _mxfp4_weights(E, 2 * inter, H, gen)
     w2, s2 = _mxfp4_weights(E, H, inter, gen)
@@ -399,7 +485,11 @@ def test_rdna4_mxfp4_prefill_matches_block_order_model(spread, w_span):
         s.copy_((s.to(torch.int32) - 120) * w_span // 3 + 124 - w_span)
         s[:, ::4, 0], s[:, ::4, -1] = 124 - w_span, 124
     r13, r2 = fly.w_fold_ref(s13), fly.w_fold_ref(s2)
-    assert (r13 is None) == (r2 is None) == (w_span > fly.WF_SPAN)
+    assert (
+        (r13 is None)
+        == (r2 is None)
+        == (w_span > prefill_config.MAX_WEIGHT_EXPONENT_SPAN)
+    )
     ch = torch.exp(0.5 * torch.randn(H, generator=gen))
     ch[64:96] *= 2.0**spread
     x = (torch.randn((M, H), generator=gen) * ch).to(torch.bfloat16).cuda()
@@ -409,9 +499,11 @@ def test_rdna4_mxfp4_prefill_matches_block_order_model(spread, w_span):
     topk_ids = topk_ids.to(torch.int32).cuda()
 
     out = torch.empty_like(x)
-    nbytes = fly.workspace_bytes(M, top_k, H, inter)
+    nbytes = fly.workspace_bytes(M, top_k, H, inter, config=config)
     ws = torch.empty(nbytes, dtype=torch.uint8, device="cuda")
-    fly.mxfp4_moe(x, w13, s13, w2, s2, topk_w, topk_ids, out, ws, r13, r2)
+    fly.mxfp4_moe(
+        x, w13, s13, w2, s2, topk_w, topk_ids, out, ws, r13, r2, config=config
+    )
 
     rows = torch.arange(M * top_k, device="cuda")
     chained = None
@@ -421,11 +513,18 @@ def test_rdna4_mxfp4_prefill_matches_block_order_model(spread, w_span):
         amax = x.view(M, -1, 32).abs().amax(-1).view(torch.int16).int() & 0xFFFF
         e = (((amax + 0x20) & 0x7F80) >> 7).clamp(min=2)
         a_scale = torch.where(e == 0xFF, 254, e - 2)
-        chained = _gate_up_chained(a_scale, s13, topk_ids, M * top_k, top_k, fly.BM)
+        chained = _gate_up_chained(
+            a_scale,
+            s13,
+            topk_ids,
+            M * top_k,
+            top_k,
+            config.tile_m,
+        )
         assert chained.any() == (w_span == 3)
     gate_up = _block_order_gemm(
         quant_dequant_mxfp4(x).double(), _dequant(w13, s13), rows // top_k, topk_ids,
-        rot=fly.GATE_UP_ROT, chained=chained,
+        rot=config.gate_up_rotation, chained=chained,
     ).to(torch.bfloat16)  # fmt: skip
     h = torch.empty((M * top_k, inter), dtype=torch.bfloat16, device="cuda")
     torch.ops._C.silu_and_mul(h, gate_up)

@@ -1,0 +1,5726 @@
+{
+  "qwen-tp2_baseline_m65": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 223,
+    "row_blocks": 223,
+    "padded_rows": 3568,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 13132,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_down"
+    }
+  },
+  "qwen-tp2_selected_m65": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 223,
+    "row_blocks": 223,
+    "padded_rows": 3568,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 13132,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_down"
+    }
+  },
+  "qwen-tp2_baseline_m192": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 192,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 256,
+    "padded_rows": 4096,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m192_down"
+    }
+  },
+  "qwen-tp2_selected_m192": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 192,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 256,
+    "padded_rows": 4096,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m192_down"
+    }
+  },
+  "qwen-tp2_baseline_m512": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 256,
+    "padded_rows": 8192,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_down"
+    }
+  },
+  "qwen-tp2_selected_m512": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 256,
+    "padded_rows": 8192,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_down"
+    }
+  },
+  "qwen-tp2_baseline_m2491": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 756,
+    "padded_rows": 24192,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_down"
+    }
+  },
+  "qwen-tp2_selected_m2491": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 756,
+    "padded_rows": 24192,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_selected_m2491_down"
+    }
+  },
+  "qwen-tp2_baseline_m4096": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 4096,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 1145,
+    "padded_rows": 36640,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_down"
+    }
+  },
+  "qwen-tp2_selected_m4096": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 4096,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 1145,
+    "padded_rows": 36640,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_selected_m2491_down"
+    }
+  },
+  "qwen-tp2_baseline_m8192": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 2176,
+    "padded_rows": 69632,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m512_down"
+    }
+  },
+  "qwen-tp2_selected_m8192": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 2176,
+    "padded_rows": 69632,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp2_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp2_selected_m2491_down"
+    }
+  },
+  "qwen-tp4_baseline_m65": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 67,
+    "row_blocks": 77,
+    "padded_rows": 1232,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_down"
+    }
+  },
+  "qwen-tp4_selected_m65": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 67,
+    "row_blocks": 77,
+    "padded_rows": 1232,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_down"
+    }
+  },
+  "qwen-tp4_baseline_m192": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 137,
+    "row_blocks": 206,
+    "padded_rows": 3296,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_down"
+    }
+  },
+  "qwen-tp4_selected_m192": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 137,
+    "row_blocks": 206,
+    "padded_rows": 3296,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_down"
+    }
+  },
+  "qwen-tp4_baseline_m512": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 215,
+    "row_blocks": 431,
+    "padded_rows": 6896,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_down"
+    }
+  },
+  "qwen-tp4_selected_m512": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 215,
+    "row_blocks": 431,
+    "padded_rows": 6896,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 8,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_selected_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_selected_m512_down"
+    }
+  },
+  "qwen-tp4_baseline_m2491": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 1372,
+    "padded_rows": 21952,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m65_down"
+    }
+  },
+  "qwen-tp4_selected_m2491": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 1372,
+    "padded_rows": 21952,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 8,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_selected_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_selected_m512_down"
+    }
+  },
+  "qwen-tp4_baseline_m4096": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 2139,
+    "padded_rows": 34224,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m4096_down"
+    }
+  },
+  "qwen-tp4_selected_m4096": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 2139,
+    "padded_rows": 34224,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 8,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_selected_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_selected_m4096_down"
+    }
+  },
+  "qwen-tp4_baseline_m8192": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 4204,
+    "padded_rows": 67264,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_baseline_m4096_down"
+    }
+  },
+  "qwen-tp4_selected_m8192": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 4204,
+    "padded_rows": 67264,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 8,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp4_selected_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp4_selected_m4096_down"
+    }
+  },
+  "narrow-intermediate_baseline_m65": {
+    "case": "narrow-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 118,
+    "row_blocks": 118,
+    "padded_rows": 1888,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_down"
+    }
+  },
+  "narrow-intermediate_selected_m65": {
+    "case": "narrow-intermediate",
+    "schedule": "selected",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 118,
+    "row_blocks": 118,
+    "padded_rows": 1888,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_down"
+    }
+  },
+  "narrow-intermediate_baseline_m192": {
+    "case": "narrow-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 192,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 128,
+    "padded_rows": 2048,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_down"
+    }
+  },
+  "narrow-intermediate_selected_m192": {
+    "case": "narrow-intermediate",
+    "schedule": "selected",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 192,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 128,
+    "padded_rows": 2048,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_down"
+    }
+  },
+  "narrow-intermediate_baseline_m512": {
+    "case": "narrow-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 184,
+    "padded_rows": 2944,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_down"
+    }
+  },
+  "narrow-intermediate_selected_m512": {
+    "case": "narrow-intermediate",
+    "schedule": "selected",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 184,
+    "padded_rows": 2944,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_selected_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_selected_m512_down"
+    }
+  },
+  "narrow-intermediate_baseline_m2491": {
+    "case": "narrow-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 684,
+    "padded_rows": 10944,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m65_down"
+    }
+  },
+  "narrow-intermediate_selected_m2491": {
+    "case": "narrow-intermediate",
+    "schedule": "selected",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 684,
+    "padded_rows": 10944,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_selected_m512_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_selected_m512_down"
+    }
+  },
+  "narrow-intermediate_baseline_m4096": {
+    "case": "narrow-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 4096,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 1080,
+    "padded_rows": 17280,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m4096_down"
+    }
+  },
+  "narrow-intermediate_selected_m4096": {
+    "case": "narrow-intermediate",
+    "schedule": "selected",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 4096,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 1080,
+    "padded_rows": 17280,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_selected_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_selected_m4096_down"
+    }
+  },
+  "narrow-intermediate_baseline_m8192": {
+    "case": "narrow-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 2114,
+    "padded_rows": 33824,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_baseline_m4096_down"
+    }
+  },
+  "narrow-intermediate_selected_m8192": {
+    "case": "narrow-intermediate",
+    "schedule": "selected",
+    "shape": [
+      128,
+      1536,
+      128,
+      4
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 128,
+    "row_blocks": 2114,
+    "padded_rows": 33824,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/narrow-intermediate_selected_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/narrow-intermediate_selected_m4096_down"
+    }
+  },
+  "odd-k_baseline_m65": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 58,
+    "row_blocks": 70,
+    "padded_rows": 1120,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m65_down"
+    }
+  },
+  "odd-k_selected_m65": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 58,
+    "row_blocks": 70,
+    "padded_rows": 1120,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m65_down"
+    }
+  },
+  "odd-k_baseline_m192": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 85,
+    "padded_rows": 2720,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_down"
+    }
+  },
+  "odd-k_selected_m192": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 85,
+    "padded_rows": 2720,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_down"
+    }
+  },
+  "odd-k_baseline_m512": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 128,
+    "padded_rows": 4096,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_down"
+    }
+  },
+  "odd-k_selected_m512": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 128,
+    "padded_rows": 4096,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_down"
+    }
+  },
+  "odd-k_baseline_m2491": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 503,
+    "padded_rows": 16096,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_down"
+    }
+  },
+  "odd-k_selected_m2491": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 503,
+    "padded_rows": 16096,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_selected_m2491_down"
+    }
+  },
+  "odd-k_baseline_m4096": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 800,
+    "padded_rows": 25600,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_down"
+    }
+  },
+  "odd-k_selected_m4096": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 800,
+    "padded_rows": 25600,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_selected_m2491_down"
+    }
+  },
+  "odd-k_baseline_m8192": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 1571,
+    "padded_rows": 50272,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_baseline_m192_down"
+    }
+  },
+  "odd-k_selected_m8192": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 1571,
+    "padded_rows": 50272,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/odd-k_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/odd-k_selected_m2491_down"
+    }
+  },
+  "wide-intermediate_baseline_m65": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 23,
+    "row_blocks": 27,
+    "padded_rows": 432,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m65_down"
+    }
+  },
+  "wide-intermediate_selected_m65": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 23,
+    "row_blocks": 27,
+    "padded_rows": 432,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m65_down"
+    }
+  },
+  "wide-intermediate_baseline_m192": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 28,
+    "row_blocks": 36,
+    "padded_rows": 1152,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_down"
+    }
+  },
+  "wide-intermediate_selected_m192": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 28,
+    "row_blocks": 36,
+    "padded_rows": 1152,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_down"
+    }
+  },
+  "wide-intermediate_baseline_m512": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 55,
+    "padded_rows": 1760,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_down"
+    }
+  },
+  "wide-intermediate_selected_m512": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 55,
+    "padded_rows": 1760,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_down"
+    }
+  },
+  "wide-intermediate_baseline_m2491": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 173,
+    "padded_rows": 5536,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_down"
+    }
+  },
+  "wide-intermediate_selected_m2491": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 173,
+    "padded_rows": 5536,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_selected_m2491_down"
+    }
+  },
+  "wide-intermediate_baseline_m4096": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 269,
+    "padded_rows": 8608,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_down"
+    }
+  },
+  "wide-intermediate_selected_m4096": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 269,
+    "padded_rows": 8608,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_selected_m2491_down"
+    }
+  },
+  "wide-intermediate_baseline_m8192": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 526,
+    "padded_rows": 16832,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_baseline_m192_down"
+    }
+  },
+  "wide-intermediate_selected_m8192": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 526,
+    "padded_rows": 16832,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-intermediate_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-intermediate_selected_m2491_down"
+    }
+  },
+  "qwen-tp1_baseline_m65": {
+    "case": "qwen-tp1",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 67,
+    "row_blocks": 77,
+    "padded_rows": 1232,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m65_down"
+    }
+  },
+  "qwen-tp1_selected_m65": {
+    "case": "qwen-tp1",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 67,
+    "row_blocks": 77,
+    "padded_rows": 1232,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m65_down"
+    }
+  },
+  "qwen-tp1_baseline_m192": {
+    "case": "qwen-tp1",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 137,
+    "row_blocks": 169,
+    "padded_rows": 5408,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_down"
+    }
+  },
+  "qwen-tp1_selected_m192": {
+    "case": "qwen-tp1",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 137,
+    "row_blocks": 169,
+    "padded_rows": 5408,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_down"
+    }
+  },
+  "qwen-tp1_baseline_m512": {
+    "case": "qwen-tp1",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 215,
+    "row_blocks": 312,
+    "padded_rows": 9984,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_down"
+    }
+  },
+  "qwen-tp1_selected_m512": {
+    "case": "qwen-tp1",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 215,
+    "row_blocks": 312,
+    "padded_rows": 9984,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_down"
+    }
+  },
+  "qwen-tp1_baseline_m2491": {
+    "case": "qwen-tp1",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 804,
+    "padded_rows": 25728,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_down"
+    }
+  },
+  "qwen-tp1_selected_m2491": {
+    "case": "qwen-tp1",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 804,
+    "padded_rows": 25728,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_selected_m2491_down"
+    }
+  },
+  "qwen-tp1_baseline_m4096": {
+    "case": "qwen-tp1",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 1169,
+    "padded_rows": 37408,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_down"
+    }
+  },
+  "qwen-tp1_selected_m4096": {
+    "case": "qwen-tp1",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 1169,
+    "padded_rows": 37408,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_selected_m2491_down"
+    }
+  },
+  "qwen-tp1_baseline_m8192": {
+    "case": "qwen-tp1",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 2124,
+    "padded_rows": 67968,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_baseline_m192_down"
+    }
+  },
+  "qwen-tp1_selected_m8192": {
+    "case": "qwen-tp1",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      512,
+      8
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 2124,
+    "padded_rows": 67968,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/qwen-tp1_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/qwen-tp1_selected_m2491_down"
+    }
+  },
+  "wide-hidden_baseline_m65": {
+    "case": "wide-hidden",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 64,
+    "padded_rows": 2048,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_selected_m65": {
+    "case": "wide-hidden",
+    "schedule": "selected",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 64,
+    "padded_rows": 2048,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_baseline_m192": {
+    "case": "wide-hidden",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 192,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 67,
+    "padded_rows": 2144,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_selected_m192": {
+    "case": "wide-hidden",
+    "schedule": "selected",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 192,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 67,
+    "padded_rows": 2144,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_baseline_m512": {
+    "case": "wide-hidden",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 160,
+    "padded_rows": 5120,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_selected_m512": {
+    "case": "wide-hidden",
+    "schedule": "selected",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 160,
+    "padded_rows": 5120,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_baseline_m2491": {
+    "case": "wide-hidden",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 653,
+    "padded_rows": 20896,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_selected_m2491": {
+    "case": "wide-hidden",
+    "schedule": "selected",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 653,
+    "padded_rows": 20896,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_selected_m2491_down"
+    }
+  },
+  "wide-hidden_baseline_m4096": {
+    "case": "wide-hidden",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 4096,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 1057,
+    "padded_rows": 33824,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_selected_m4096": {
+    "case": "wide-hidden",
+    "schedule": "selected",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 4096,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 1057,
+    "padded_rows": 33824,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_selected_m2491_down"
+    }
+  },
+  "wide-hidden_baseline_m8192": {
+    "case": "wide-hidden",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 2074,
+    "padded_rows": 66368,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_baseline_m65_down"
+    }
+  },
+  "wide-hidden_selected_m8192": {
+    "case": "wide-hidden",
+    "schedule": "selected",
+    "shape": [
+      64,
+      4096,
+      512,
+      8
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 2074,
+    "padded_rows": 66368,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-hidden_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-hidden_selected_m2491_down"
+    }
+  },
+  "wide-scales_baseline_m65": {
+    "case": "wide-scales",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 64,
+    "padded_rows": 2048,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21264,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m65_down"
+    }
+  },
+  "wide-scales_selected_m65": {
+    "case": "wide-scales",
+    "schedule": "selected",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 64,
+    "padded_rows": 2048,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21264,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m65_down"
+    }
+  },
+  "wide-scales_baseline_m192": {
+    "case": "wide-scales",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 192,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 64,
+    "padded_rows": 2048,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_down"
+    }
+  },
+  "wide-scales_selected_m192": {
+    "case": "wide-scales",
+    "schedule": "selected",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 192,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 64,
+    "padded_rows": 2048,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_down"
+    }
+  },
+  "wide-scales_baseline_m512": {
+    "case": "wide-scales",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 128,
+    "padded_rows": 4096,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_down"
+    }
+  },
+  "wide-scales_selected_m512": {
+    "case": "wide-scales",
+    "schedule": "selected",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 128,
+    "padded_rows": 4096,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_down"
+    }
+  },
+  "wide-scales_baseline_m2491": {
+    "case": "wide-scales",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 502,
+    "padded_rows": 16064,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_down"
+    }
+  },
+  "wide-scales_selected_m2491": {
+    "case": "wide-scales",
+    "schedule": "selected",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 502,
+    "padded_rows": 16064,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m192_down"
+    }
+  },
+  "wide-scales_baseline_m4096": {
+    "case": "wide-scales",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 4096,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 798,
+    "padded_rows": 25536,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m4096_down"
+    }
+  },
+  "wide-scales_selected_m4096": {
+    "case": "wide-scales",
+    "schedule": "selected",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 4096,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 798,
+    "padded_rows": 25536,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m4096_down"
+    }
+  },
+  "wide-scales_baseline_m8192": {
+    "case": "wide-scales",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 1567,
+    "padded_rows": 50144,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m4096_down"
+    }
+  },
+  "wide-scales_selected_m8192": {
+    "case": "wide-scales",
+    "schedule": "selected",
+    "shape": [
+      64,
+      3072,
+      640,
+      6
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 64,
+    "row_blocks": 1567,
+    "padded_rows": 50144,
+    "folded": [
+      false,
+      false
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/wide-scales_baseline_m4096_gate_up",
+      "down": "results/roofline-next/profile/final-isa/wide-scales_baseline_m4096_down"
+    }
+  },
+  "two-wave-alignment_baseline_m65": {
+    "case": "two-wave-alignment",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 39,
+    "padded_rows": 624,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_selected_m65": {
+    "case": "two-wave-alignment",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 39,
+    "padded_rows": 624,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_baseline_m192": {
+    "case": "two-wave-alignment",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 61,
+    "padded_rows": 976,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_selected_m192": {
+    "case": "two-wave-alignment",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 192,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 61,
+    "padded_rows": 976,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_baseline_m512": {
+    "case": "two-wave-alignment",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 143,
+    "padded_rows": 2288,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_selected_m512": {
+    "case": "two-wave-alignment",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 143,
+    "padded_rows": 2288,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_baseline_m2491": {
+    "case": "two-wave-alignment",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 635,
+    "padded_rows": 10160,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_selected_m2491": {
+    "case": "two-wave-alignment",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 635,
+    "padded_rows": 10160,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_selected_m2491_down"
+    }
+  },
+  "two-wave-alignment_baseline_m4096": {
+    "case": "two-wave-alignment",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 1037,
+    "padded_rows": 16592,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_selected_m4096": {
+    "case": "two-wave-alignment",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 4096,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 1037,
+    "padded_rows": 16592,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_selected_m2491_down"
+    }
+  },
+  "two-wave-alignment_baseline_m8192": {
+    "case": "two-wave-alignment",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 2062,
+    "padded_rows": 32992,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_baseline_m65_down"
+    }
+  },
+  "two-wave-alignment_selected_m8192": {
+    "case": "two-wave-alignment",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1920,
+      384,
+      4
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 2062,
+    "padded_rows": 32992,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {
+      "quant": "results/roofline-next/profile/final-isa/qwen-tp2_baseline_m65_quant",
+      "gate_up": "results/roofline-next/profile/final-isa/two-wave-alignment_selected_m2491_gate_up",
+      "down": "results/roofline-next/profile/final-isa/two-wave-alignment_selected_m2491_down"
+    }
+  }
+}

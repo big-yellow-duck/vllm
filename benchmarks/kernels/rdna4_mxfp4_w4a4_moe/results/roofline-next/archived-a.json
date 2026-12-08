@@ -1,0 +1,2313 @@
+{
+  "gpu": "_CudaDeviceProperties(name='AMD Radeon AI PRO R9700', major=12, minor=0, gcnArchName='gfx1201', total_memory=32624MB, multi_processor_count=32, uuid=63336230-6464-3737-3066-616330633962, pci_bus_id=84, pci_device_id=0, pci_domain_id=0, L2_cache_size=8MB)",
+  "seed": 8301,
+  "rounds": 9,
+  "layers": 4,
+  "graph_calls": 2,
+  "cohort": "screen",
+  "previous_source": "results/roofline-next/prior-source.tar.gz",
+  "schedules": {
+    "default": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "padded",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "two-lds": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "padded",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "compact": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "compact",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-two-lds": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-two-lds-post-compute-load": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": false,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": false,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-two-waves-two-lds": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-two-waves": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-narrow-down": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-two-waves-narrow-down": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-post-compute-load": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": false,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": false,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-narrow-down-post-compute-load": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": false,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": false,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-k32-loop": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-k32-loop-post-compute-load": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": false,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": false,
+        "unroll_k32": false,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-separate-sum": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": false,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "swizzled-two-gate-tiles": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 2,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "two-waves": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "padded",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "two-waves-two-lds": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "padded",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 2,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "one-down-group": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 1,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "padded",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "two-down-groups": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 2,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "padded",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "two-gate-tiles": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 2,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "padded",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": false,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    }
+  },
+  "cases": {
+    "qwen-tp2": {
+      "shape": [
+        256,
+        2048,
+        256,
+        8
+      ],
+      "routing": "uniform",
+      "checkpoint_tp": 2,
+      "wide_scales": false,
+      "folded": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ]
+      ],
+      "weight_bytes": 855638016,
+      "results": [
+        {
+          "rows": 65,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "16": 224
+          },
+          "samples_us": {
+            "baseline": [
+              366.5355046590169,
+              367.0630057652791,
+              365.953008333842,
+              365.26461442311603,
+              366.0321633021037,
+              365.8871253331502,
+              365.5329942703247,
+              365.4146194458008,
+              365.84381262461346
+            ],
+            "selected": [
+              367.32300122578937,
+              364.9137814839681,
+              364.46551481882733,
+              364.25960063934326,
+              364.3937905629476,
+              364.4287983576457,
+              364.4446134567261,
+              364.5129203796387,
+              364.9837573369344
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9970224827015376
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 192,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "16": 256
+          },
+          "samples_us": {
+            "baseline": [
+              437.8594954808553,
+              433.64282449086505,
+              433.0744743347168,
+              433.1786632537842,
+              433.08111031850177,
+              433.41195583343506,
+              433.62613519032794,
+              433.435320854187,
+              434.25365289052326
+            ],
+            "selected": [
+              434.0803225835164,
+              434.24201011657715,
+              432.92367458343506,
+              433.452844619751,
+              433.70866775512695,
+              433.2294464111328,
+              433.21863810221356,
+              433.1177870432536,
+              433.8719844818115
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9995789008128507
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 512,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "32": 256
+          },
+          "samples_us": {
+            "baseline": [
+              486.2733284632365,
+              483.75582695007324,
+              482.66581694285077,
+              482.5116793314616,
+              482.8683137893677,
+              484.6591552098592,
+              483.94083976745605,
+              484.66916879018146,
+              483.1858476003011
+            ],
+            "selected": [
+              486.9775374730428,
+              487.6808325449626,
+              485.9616756439209,
+              484.51582590738934,
+              488.1783723831177,
+              487.6808722813924,
+              489.92252349853516,
+              488.2050355275472,
+              487.18416690826416
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 1.0072954232805686
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 2491,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "32": 758
+          },
+          "samples_us": {
+            "baseline": [
+              810.2266788482666,
+              811.691681543986,
+              793.4365272521973,
+              776.2296994527181,
+              775.672992070516,
+              814.3401145935059,
+              828.6551634470621,
+              829.1634718577067,
+              824.2801825205485
+            ],
+            "selected": [
+              779.8613707224528,
+              793.4781710306803,
+              790.5414899190267,
+              775.3896713256836,
+              766.8479283650717,
+              820.7235336303711,
+              821.0234642028809,
+              816.4567947387695,
+              813.1766319274902
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9886227008086391
+          },
+          "rejected": {},
+          "replays": 3
+        },
+        {
+          "rows": 4096,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "32": 1142
+          },
+          "samples_us": {
+            "baseline": [
+              1210.107445716858,
+              1195.432424545288,
+              1186.9622468948364,
+              1169.1471338272095,
+              1191.6548013687134,
+              1257.9355239868164,
+              1254.0805339813232,
+              1250.3077983856201,
+              1240.1227951049805
+            ],
+            "selected": [
+              1199.5048522949219,
+              1193.7947273254395,
+              1162.2045040130615,
+              1148.9593982696533,
+              1234.1701984405518,
+              1232.0127487182617,
+              1226.9951105117798,
+              1230.0477027893066,
+              1233.407735824585
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9837959135962576
+          },
+          "rejected": {},
+          "replays": 2
+        },
+        {
+          "rows": 8192,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "32": 2171
+          },
+          "samples_us": {
+            "baseline": [
+              2343.9042568206787,
+              2274.8711109161377,
+              2399.744749069214,
+              2401.4923572540283,
+              2388.8444900512695,
+              2390.0022506713867,
+              2387.2320652008057,
+              2381.442070007324,
+              2388.2994651794434
+            ],
+            "selected": [
+              2298.4261512756348,
+              2272.4335193634033,
+              2364.349126815796,
+              2370.4919815063477,
+              2354.6066284179688,
+              2370.514392852783,
+              2360.65673828125,
+              2354.379177093506,
+              2348.3941555023193
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9870912036617397
+          },
+          "rejected": {},
+          "replays": 2
+        }
+      ]
+    },
+    "qwen-tp4": {
+      "shape": [
+        256,
+        2048,
+        128,
+        8
+      ],
+      "routing": "skewed",
+      "checkpoint_tp": 4,
+      "wide_scales": false,
+      "folded": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ]
+      ],
+      "weight_bytes": 427819008,
+      "results": [
+        {
+          "rows": 65,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "16": 80
+          },
+          "samples_us": {
+            "baseline": [
+              143.5848077138265,
+              102.98418998718262,
+              82.36418664455414,
+              81.88751836617787,
+              82.11418489615123,
+              81.8983515103658,
+              81.87916874885559,
+              81.99083308378856,
+              81.64752026398976
+            ],
+            "selected": [
+              145.12483278910318,
+              86.6217315196991,
+              86.22506260871887,
+              82.37668871879578,
+              82.36085375150044,
+              82.2325199842453,
+              82.24997917811076,
+              81.99250201384227,
+              81.98001980781555
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 1.0040802832745321
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 192,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "16": 199
+          },
+          "samples_us": {
+            "baseline": [
+              147.4223534266154,
+              142.7397926648458,
+              143.12564333279929,
+              142.86314447720846,
+              142.4956222375234,
+              142.71397391955057,
+              142.5297955671946,
+              142.5431271394094,
+              142.89564887682596
+            ],
+            "selected": [
+              145.70985237757364,
+              142.52478877703348,
+              142.544815937678,
+              142.8539752960205,
+              142.67648259798685,
+              142.4581209818522,
+              143.03812384605408,
+              142.30729142824808,
+              142.44146148363748
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9983455132780225
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 512,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 8,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "16": 432
+          },
+          "samples_us": {
+            "baseline": [
+              258.884330590566,
+              256.6935022672017,
+              255.94180822372437,
+              255.77348470687866,
+              254.6951174736023,
+              253.84594996770224,
+              253.70595852533975,
+              253.02841265996298,
+              252.7842919031779
+            ],
+            "selected": [
+              246.94504340489706,
+              245.09920676549277,
+              247.0391790072123,
+              244.55084403355917,
+              244.03915802637735,
+              243.59585841496786,
+              243.1150277455648,
+              243.32334597905478,
+              242.8124944368998
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9582550964063496
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 2491,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 8,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "16": 1372
+          },
+          "samples_us": {
+            "baseline": [
+              670.3685919443766,
+              670.2485084533691,
+              663.7768745422363,
+              658.3000818888346,
+              658.5884491602579,
+              669.2818800608317,
+              676.7020225524902,
+              674.5235919952393,
+              675.106922785441
+            ],
+            "selected": [
+              644.3499724070231,
+              644.1649595896403,
+              644.3249384562174,
+              636.4165544509888,
+              632.7998638153076,
+              657.9451163609823,
+              657.5751304626465,
+              657.3517719904581,
+              653.3401012420654
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9677579642442898
+          },
+          "rejected": {},
+          "replays": 3
+        },
+        {
+          "rows": 4096,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 8,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "16": 2150
+          },
+          "samples_us": {
+            "baseline": [
+              952.9873728752136,
+              971.4049696922302,
+              966.63498878479,
+              958.2323431968689,
+              949.5047926902771,
+              941.784679889679,
+              985.2601289749146,
+              982.4926257133484,
+              981.5676212310791
+            ],
+            "selected": [
+              960.064947605133,
+              955.0623297691345,
+              944.2172646522522,
+              935.2295398712158,
+              925.152063369751,
+              924.6945381164551,
+              934.9396228790283,
+              976.252555847168,
+              962.277352809906
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9803474890532969
+          },
+          "rejected": {},
+          "replays": 2
+        },
+        {
+          "rows": 8192,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 8,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "16": 4206
+          },
+          "samples_us": {
+            "baseline": [
+              1884.4070434570312,
+              1860.9966039657593,
+              1874.2291927337646,
+              1912.0547771453857,
+              1904.1296243667603,
+              1910.6698036193848,
+              1900.0296592712402,
+              1906.482219696045,
+              1905.4797887802124
+            ],
+            "selected": [
+              1757.0406198501587,
+              1746.5230226516724,
+              1712.7002477645874,
+              1795.415997505188,
+              1792.7135229110718,
+              1802.786111831665,
+              1792.053461074829,
+              1794.9135303497314,
+              1790.0159358978271
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9394043150904796
+          },
+          "rejected": {},
+          "replays": 2
+        }
+      ]
+    },
+    "narrow-intermediate": {
+      "shape": [
+        128,
+        1536,
+        128,
+        4
+      ],
+      "routing": "uniform",
+      "checkpoint_tp": null,
+      "wide_scales": false,
+      "folded": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ]
+      ],
+      "weight_bytes": 160432128,
+      "results": [
+        {
+          "rows": 65,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "16": 108
+          },
+          "samples_us": {
+            "baseline": [
+              86.19839946428935,
+              85.92840035756429,
+              86.20672424634297,
+              82.74168769518535,
+              82.62085417906444,
+              82.76085555553436,
+              82.78416593869527,
+              82.84918963909149,
+              82.74585505326588
+            ],
+            "selected": [
+              117.68122514088948,
+              86.28673354784648,
+              86.23005946477254,
+              84.17335152626038,
+              82.90252089500427,
+              82.8533520301183,
+              82.82918731371562,
+              82.76668687661488,
+              82.91752139727275
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 1.002074621670129
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 192,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "16": 127
+          },
+          "samples_us": {
+            "baseline": [
+              105.34027218818665,
+              101.71689589818318,
+              101.60104433695476,
+              101.58520936965942,
+              101.58354043960571,
+              101.7518937587738,
+              101.71106457710266,
+              101.65022810300191,
+              101.66853666305542
+            ],
+            "selected": [
+              104.61025436719258,
+              101.79439187049866,
+              101.49520635604858,
+              101.55104597409566,
+              101.42937302589417,
+              101.35440031687419,
+              101.32937630017598,
+              101.46856307983398,
+              101.40937566757202
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.998212841952663
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 512,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "16": 177
+          },
+          "samples_us": {
+            "baseline": [
+              160.520205895106,
+              121.29708131154378,
+              117.39620566368103,
+              118.2495653629303,
+              118.04789304733276,
+              118.06621154149373,
+              118.14205845197041,
+              117.92623003323872,
+              117.27870504061381
+            ],
+            "selected": [
+              119.33206518491109,
+              118.99623274803162,
+              115.84284901618958,
+              116.10203981399536,
+              116.24616384506226,
+              115.76451857884724,
+              115.7495379447937,
+              115.57037631670634,
+              115.44702450434367
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9810312949113542
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 2491,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": true
+            },
+            "reuse_down_activations": true,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "16": 685
+          },
+          "samples_us": {
+            "baseline": [
+              238.16078901290894,
+              235.02075672149658,
+              244.28919951121011,
+              244.20754114786783,
+              241.54249827067056,
+              240.59083064397177,
+              239.16916052500406,
+              239.71750338872275,
+              237.20242579778036
+            ],
+            "selected": [
+              236.7507815361023,
+              233.81574948628744,
+              235.58745781580606,
+              236.06079816818237,
+              235.44241984685263,
+              234.21241839726767,
+              234.49409008026123,
+              232.25241899490356,
+              231.12404346466064
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9743747041680693
+          },
+          "rejected": {},
+          "replays": 3
+        },
+        {
+          "rows": 4096,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "16": 1082
+          },
+          "samples_us": {
+            "baseline": [
+              538.5855436325073,
+              508.1627368927002,
+              505.57518005371094,
+              490.4625713825226,
+              476.5499234199524,
+              462.70230412483215,
+              454.71975207328796,
+              446.1096227169037,
+              435.90450286865234
+            ],
+            "selected": [
+              516.8828964233398,
+              510.19781827926636,
+              487.47000098228455,
+              476.019948720932,
+              470.66736221313477,
+              470.1123833656311,
+              452.1346986293793,
+              441.5695071220398,
+              433.2544505596161
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9898228700667482
+          },
+          "rejected": {},
+          "replays": 2
+        },
+        {
+          "rows": 8192,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 32,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": true,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "16": 2108
+          },
+          "samples_us": {
+            "baseline": [
+              1003.0579566955566,
+              998.1828331947327,
+              988.7952208518982,
+              946.5572834014893,
+              930.0796389579773,
+              868.2389855384827,
+              844.9762463569641,
+              665.0844216346741,
+              668.9718961715698
+            ],
+            "selected": [
+              973.5326170921326,
+              973.8425016403198,
+              973.0075597763062,
+              961.5724086761475,
+              894.6767449378967,
+              876.9490718841553,
+              780.3130745887756,
+              660.6618165969849,
+              663.3343696594238
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9840334371135105
+          },
+          "rejected": {},
+          "replays": 2
+        }
+      ]
+    },
+    "odd-k": {
+      "shape": [
+        64,
+        2304,
+        384,
+        6
+      ],
+      "routing": "skewed",
+      "checkpoint_tp": null,
+      "wide_scales": false,
+      "folded": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ]
+      ],
+      "weight_bytes": 360972288,
+      "results": [
+        {
+          "rows": 65,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 2,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "16": 71
+          },
+          "samples_us": {
+            "baseline": [
+              202.59128014246622,
+              196.5503692626953,
+              195.34367322921753,
+              195.18953561782837,
+              193.81449619928995,
+              193.74450047810873,
+              193.5636798540751,
+              194.1253344217936,
+              193.52283080418906
+            ],
+            "selected": [
+              252.24282344182333,
+              193.9169963200887,
+              194.76868708928427,
+              195.25951147079468,
+              193.85451078414917,
+              193.4911608695984,
+              193.04863611857095,
+              193.40866804122925,
+              193.7661568323771
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9986924036146307
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 192,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "32": 85
+          },
+          "samples_us": {
+            "baseline": [
+              227.04402605692545,
+              220.8789587020874,
+              221.65479262669882,
+              220.32145659128824,
+              220.37726640701294,
+              218.2097633679708,
+              217.7889347076416,
+              217.00642506281534,
+              216.84308846791586
+            ],
+            "selected": [
+              224.3956724802653,
+              219.30227677027383,
+              221.88729047775269,
+              220.67646185557047,
+              218.97143125534058,
+              218.47226222356161,
+              218.2547648747762,
+              217.21975008646646,
+              216.63975715637207
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 1.0009830355188303
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 512,
+          "reference": "baseline",
+          "recommended": "baseline",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": false,
+            "gate_activation_lut": false
+          },
+          "routed_blocks": {
+            "32": 130
+          },
+          "samples_us": {
+            "baseline": [
+              311.7365638415019,
+              298.4272638956706,
+              298.6539403597514,
+              298.18475246429443,
+              305.36816517512005,
+              312.6857280731201,
+              309.15987491607666,
+              308.2815408706665,
+              309.5215360323588
+            ],
+            "selected": [
+              302.7006189028422,
+              298.60977331797284,
+              298.8714377085368,
+              301.14396413167316,
+              309.4423810640971,
+              310.83325544993085,
+              310.1723988850911,
+              309.61738030115765,
+              311.76992257436115
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 1.0032750820891272
+          },
+          "rejected": {},
+          "replays": 6
+        },
+        {
+          "rows": 2491,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "32": 500
+          },
+          "samples_us": {
+            "baseline": [
+              916.0394668579102,
+              913.8028621673584,
+              882.9662799835205,
+              867.3953215281168,
+              855.1038901011149,
+              894.9159781138102,
+              907.6944986979166,
+              907.8295230865479,
+              907.5993696848551
+            ],
+            "selected": [
+              884.0324878692627,
+              892.0076688130697,
+              881.5758228302002,
+              866.645336151123,
+              851.593812306722,
+              902.3359616597494,
+              902.3510615030924,
+              898.1293042500814,
+              899.2810249328613
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9941131766222122
+          },
+          "rejected": {},
+          "replays": 3
+        },
+        {
+          "rows": 4096,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "32": 798
+          },
+          "samples_us": {
+            "baseline": [
+              1456.0401439666748,
+              1425.9097576141357,
+              1413.812279701233,
+              1386.1695528030396,
+              1453.6776542663574,
+              1455.2452564239502,
+              1457.187533378601,
+              1456.2852382659912,
+              1452.9451131820679
+            ],
+            "selected": [
+              1438.5000467300415,
+              1428.64990234375,
+              1383.0393552780151,
+              1372.2141981124878,
+              1447.8200674057007,
+              1447.9374885559082,
+              1438.657522201538,
+              1433.4025382995605,
+              1436.6049766540527
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9887537826585693
+          },
+          "rejected": {},
+          "replays": 2
+        },
+        {
+          "rows": 8192,
+          "reference": "baseline",
+          "recommended": "selected",
+          "recommended_config": {
+            "waves": 4,
+            "quant_threads": 256,
+            "gate_up_rotation": 7,
+            "max_gate_up_tiles": 1,
+            "max_down_groups": 4,
+            "down_wave_columns": 64,
+            "chain_gate_up": true,
+            "lds_layout": "swizzled",
+            "gate_up_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "down_pipeline": {
+              "prefetch_next_chunk": true,
+              "unroll_k32": true,
+              "lds_buffers": 1,
+              "skip_terminal_stage": false
+            },
+            "reuse_down_activations": false,
+            "fuse_down_reduce": true,
+            "wave_down_reduce": true,
+            "group_major_down_slots": false,
+            "pack_down_slots": true,
+            "gate_activation_lut": true
+          },
+          "routed_blocks": {
+            "32": 1568
+          },
+          "samples_us": {
+            "baseline": [
+              2783.0939292907715,
+              2703.0930519104004,
+              2819.3469047546387,
+              2821.204423904419,
+              2823.7996101379395,
+              2811.3768100738525,
+              2823.8043785095215,
+              2813.6541843414307,
+              2817.6791667938232
+            ],
+            "selected": [
+              2711.198329925537,
+              2662.1451377868652,
+              2812.476634979248,
+              2779.071569442749,
+              2782.1390628814697,
+              2777.56404876709,
+              2783.3263874053955,
+              2777.5115966796875,
+              2780.3239822387695
+            ]
+          },
+          "median_ratios": {
+            "baseline": 1.0,
+            "selected": 0.9856654407747992
+          },
+          "rejected": {},
+          "replays": 2
+        }
+      ]
+    }
+  }
+}

@@ -28,6 +28,12 @@ from vllm.model_executor.layers.fused_moe.config import (
 from vllm.model_executor.layers.fused_moe.experts.ocp_mx_emulation_moe import (
     OCP_MXQuantizationEmulationTritonExperts,
 )
+from vllm.model_executor.layers.fused_moe.experts.rdna4_mxfp4_w4a4_moe_config import (
+    DEFAULT_PREFILL_CONFIG,
+    TWO_WAVE_PREFILL_CONFIG,
+    PrefillConfig,
+    recommended_prefill_config,
+)
 from vllm.model_executor.layers.quantization.utils.ocp_mx_utils import (
     OCP_MX_Scheme,
 )
@@ -71,15 +77,20 @@ class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
             and moe_config.num_local_experts <= 1024
         )
         self.decode_max_tokens = RDNA4_MXFP4_DECODE_MAX_TOKENS if decode else 0
-        # The prefill kernels tile H by 256 and inter by 128 columns, address
-        # weights and the top-k slot rows with 32-bit offsets, and sum each
-        # token's top-k rows, all of which must be on this rank.
+        # Prefill uses 32-bit offsets and reduces all top-k slots on this rank.
         self.prefill_max_tokens = 0
         self._w13_fold_ref = self._w2_fold_ref = None
+        self._tune_prefill = False
+        if w4a4 and current_platform.is_rocm():
+            from vllm.platforms.rocm import on_gfx1201
+
+            self._tune_prefill = on_gfx1201()
+        supports_prefill = DEFAULT_PREFILL_CONFIG.supports_shape(H, inter) or (
+            self._tune_prefill and TWO_WAVE_PREFILL_CONFIG.supports_shape(H, inter)
+        )
         if (
             w4a4
-            and H % 256 == 0
-            and inter % 128 == 0
+            and supports_prefill
             and moe_config.num_local_experts * inter * H < 2**32
             and not moe_config.moe_parallel_config.use_ep
         ):
@@ -120,6 +131,20 @@ class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
     def _runs_prefill(self, M: int) -> bool:
         return RDNA4_MXFP4_DECODE_MAX_TOKENS < M <= self.prefill_max_tokens
 
+    def _prefill_config(self, M: int) -> PrefillConfig:
+        if not self._tune_prefill:
+            return DEFAULT_PREFILL_CONFIG
+        moe = self.moe_config
+        return recommended_prefill_config(
+            rows=M,
+            hidden=moe.hidden_dim,
+            intermediate=moe.intermediate_size_per_partition,
+            experts=moe.num_local_experts,
+            top_k=moe.experts_per_token,
+            folded_weights=self._w13_fold_ref is not None
+            and self._w2_fold_ref is not None,
+        )
+
     def workspace_shapes(
         self,
         M: int,
@@ -145,7 +170,9 @@ class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
             # The prefill kernels keep their scratch in workspace2 (bf16):
             # workspace13 shares its storage with the output they write. Sized
             # for every M above the decode range, so the size grows with M.
-            nbytes = self._flydsl_moe.workspace_bytes(M, topk, K, N // 2)
+            nbytes = self._flydsl_moe.workspace_bytes(
+                M, topk, K, N // 2, config=self._prefill_config(M)
+            )
             workspace2 = (max(prod(workspace2), cdiv(nbytes, 2)),)
         return workspace13, workspace2, output
 
@@ -205,6 +232,7 @@ class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
                 workspace2,
                 self._w13_fold_ref,
                 self._w2_fold_ref,
+                config=self._prefill_config(M),
             )
             return
         # workspace2 holds the fp32 SiLU-and-mul output: at least

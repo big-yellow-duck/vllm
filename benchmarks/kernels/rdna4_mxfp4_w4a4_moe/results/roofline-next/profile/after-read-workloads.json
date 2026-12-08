@@ -1,0 +1,1570 @@
+{
+  "qwen-tp2_baseline_m65": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 223,
+    "row_blocks": 223,
+    "padded_rows": 3568,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 13132,
+    "isa": {}
+  },
+  "qwen-tp2_selected_m65": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 65,
+    "routing": "uniform",
+    "active_experts": 223,
+    "row_blocks": 223,
+    "padded_rows": 3568,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 13132,
+    "isa": {}
+  },
+  "qwen-tp2_baseline_m512": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 256,
+    "padded_rows": 8192,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "qwen-tp2_selected_m512": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 512,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 256,
+    "padded_rows": 8192,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "qwen-tp2_baseline_m2491": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 760,
+    "padded_rows": 24320,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "qwen-tp2_selected_m2491": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 2491,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 760,
+    "padded_rows": 24320,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "qwen-tp2_baseline_m8192": {
+    "case": "qwen-tp2",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 2174,
+    "padded_rows": 69568,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "qwen-tp2_selected_m8192": {
+    "case": "qwen-tp2",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      256,
+      8
+    ],
+    "rows": 8192,
+    "routing": "uniform",
+    "active_experts": 256,
+    "row_blocks": 2174,
+    "padded_rows": 69568,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "qwen-tp4_baseline_m65": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 67,
+    "row_blocks": 77,
+    "padded_rows": 1232,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "qwen-tp4_selected_m65": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 67,
+    "row_blocks": 77,
+    "padded_rows": 1232,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "qwen-tp4_baseline_m512": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 211,
+    "row_blocks": 423,
+    "padded_rows": 6768,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "qwen-tp4_selected_m512": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 211,
+    "row_blocks": 423,
+    "padded_rows": 6768,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 8,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "qwen-tp4_baseline_m2491": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 1373,
+    "padded_rows": 21968,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "qwen-tp4_selected_m2491": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 1373,
+    "padded_rows": 21968,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 8,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": true,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "qwen-tp4_baseline_m8192": {
+    "case": "qwen-tp4",
+    "schedule": "baseline",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 4217,
+    "padded_rows": 67472,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "qwen-tp4_selected_m8192": {
+    "case": "qwen-tp4",
+    "schedule": "selected",
+    "shape": [
+      256,
+      2048,
+      128,
+      8
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 256,
+    "row_blocks": 4217,
+    "padded_rows": 67472,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 8,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": true,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "odd-k_baseline_m65": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 58,
+    "row_blocks": 70,
+    "padded_rows": 1120,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {}
+  },
+  "odd-k_selected_m65": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 58,
+    "row_blocks": 70,
+    "padded_rows": 1120,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10700,
+    "isa": {}
+  },
+  "odd-k_baseline_m512": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 129,
+    "padded_rows": 4128,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "odd-k_selected_m512": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 129,
+    "padded_rows": 4128,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "odd-k_baseline_m2491": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 505,
+    "padded_rows": 16160,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "odd-k_selected_m2491": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 505,
+    "padded_rows": 16160,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "odd-k_baseline_m8192": {
+    "case": "odd-k",
+    "schedule": "baseline",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 1567,
+    "padded_rows": 50144,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "odd-k_selected_m8192": {
+    "case": "odd-k",
+    "schedule": "selected",
+    "shape": [
+      64,
+      2304,
+      384,
+      6
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 64,
+    "row_blocks": 1567,
+    "padded_rows": 50144,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 64,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21268,
+    "isa": {}
+  },
+  "wide-intermediate_baseline_m65": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 23,
+    "row_blocks": 27,
+    "padded_rows": 432,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "wide-intermediate_selected_m65": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 65,
+    "routing": "skewed",
+    "active_experts": 23,
+    "row_blocks": 27,
+    "padded_rows": 432,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 2,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 10632,
+    "isa": {}
+  },
+  "wide-intermediate_baseline_m512": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 56,
+    "padded_rows": 1792,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {}
+  },
+  "wide-intermediate_selected_m512": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 512,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 56,
+    "padded_rows": 1792,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {}
+  },
+  "wide-intermediate_baseline_m2491": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 173,
+    "padded_rows": 5536,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {}
+  },
+  "wide-intermediate_selected_m2491": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 2491,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 173,
+    "padded_rows": 5536,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {}
+  },
+  "wide-intermediate_baseline_m8192": {
+    "case": "wide-intermediate",
+    "schedule": "baseline",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 528,
+    "padded_rows": 16896,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": false,
+      "gate_activation_lut": false
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {}
+  },
+  "wide-intermediate_selected_m8192": {
+    "case": "wide-intermediate",
+    "schedule": "selected",
+    "shape": [
+      32,
+      1024,
+      2048,
+      2
+    ],
+    "rows": 8192,
+    "routing": "skewed",
+    "active_experts": 32,
+    "row_blocks": 528,
+    "padded_rows": 16896,
+    "folded": [
+      true,
+      true
+    ],
+    "config": {
+      "waves": 4,
+      "quant_threads": 256,
+      "gate_up_rotation": 7,
+      "max_gate_up_tiles": 1,
+      "max_down_groups": 4,
+      "down_wave_columns": 32,
+      "chain_gate_up": true,
+      "lds_layout": "swizzled",
+      "gate_up_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": false
+      },
+      "down_pipeline": {
+        "prefetch_next_chunk": true,
+        "unroll_k32": true,
+        "lds_buffers": 1,
+        "skip_terminal_stage": true
+      },
+      "reuse_down_activations": false,
+      "fuse_down_reduce": true,
+      "wave_down_reduce": true,
+      "group_major_down_slots": false,
+      "pack_down_slots": true,
+      "gate_activation_lut": true
+    },
+    "estimated_lds_bytes": 21136,
+    "isa": {}
+  }
+}
