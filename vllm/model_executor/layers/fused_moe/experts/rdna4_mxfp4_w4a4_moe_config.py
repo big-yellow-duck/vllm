@@ -298,6 +298,15 @@ def recommended_prefill_config(
     if rows <= 768 and (experts, hidden, intermediate, top_k) == (32, 1920, 384, 4):
         config = replace(config, down_reduction_stripes=4)
     dense = rows >= 2048 and rows * top_k >= experts * 16
+    if (experts, hidden, top_k) == (256, 2048, 8):
+        if intermediate == K_CHUNK and rows >= 4096:
+            down = replace(config.down_pipeline, skip_terminal_stage=True)
+            config = replace(config, down_pipeline=down)
+        elif intermediate == 2 * K_CHUNK and dense and rows <= 6144:
+            down = replace(
+                config.down_pipeline, unroll_k32=False, skip_terminal_stage=True
+            )
+            config = replace(config, down_pipeline=down)
     if dense and (hidden, intermediate) == (2048, 512):
         gate = replace(config.gate_up_pipeline, unroll_k32=False)
         config = replace(config, gate_up_pipeline=gate)

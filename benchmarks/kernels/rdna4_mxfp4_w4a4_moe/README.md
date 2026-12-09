@@ -9,7 +9,7 @@ schedules in the branch's kernel source.
 
 ## Iterative tuning
 
-The next pass compares with `89bf17d` on two R9700s. Ordinary-clock graph
+The `ca885a6` checkpoint compares with `89bf17d` on two R9700s. Ordinary-clock graph
 latency fell **4.02%** across the original 54 shape and length pairs. The
 36 configurations that changed improved **5.94%** on a geometric mean.
 The second card and an alternate routing sweep each reproduced a **4.05%**
@@ -38,6 +38,27 @@ measured LDS bank conflicts.
 [Paired timing data](results/roofline-iterative/latency.csv) ·
 [Roofline](results/roofline-iterative/roofline.png) ·
 [Roofline point data](results/roofline-iterative/roofline.csv)
+
+### Dense down follow-up
+
+For folded Qwen4 TP4 geometry, the selector removes the terminal down
+prefetch and publish step from 4,096 rows onward. TP2 uses the counted
+K32 loop with the terminal step removed from 2,048 through 6,144 rows.
+Across both routing patterns, the warm graph gains **0.47–0.97%** on TP2
+and **0.94–1.68%** on TP4 against `ca885a6`.
+
+| Down projection | Rows | Baseline → selected useful TFLOP/s |
+| --- | ---: | ---: |
+| Qwen4 TP2 | 4,096 | 62.7 → 65.8 |
+| Qwen4 TP4 | 8,192 | 38.2 → 39.6 |
+
+All 20 paired results match bitwise. The 60 selected dispatches report
+zero register spills, scratch bytes, and measured LDS bank conflicts.
+The 153 targeted tests pass. The original 54-point replay averages
+**4.10%** lower graph latency against `89bf17d`.
+[Paired timing data](results/roofline-iterative/dense-down-latency.csv) ·
+[Roofline](results/roofline-iterative/dense-down-roofline.png) ·
+[Roofline point data](results/roofline-iterative/dense-down-roofline.csv)
 
 ## Results
 
