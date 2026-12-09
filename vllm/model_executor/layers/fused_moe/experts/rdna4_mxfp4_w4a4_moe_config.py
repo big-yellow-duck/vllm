@@ -10,6 +10,7 @@ MX_BLOCK_K = 32
 WAVE_SIZE = 32
 WAVE_COLUMNS = 64
 K_CHUNK = 128
+HALF_K_CHUNK = K_CHUNK // 2
 MAX_WEIGHT_EXPONENT_SPAN = 11
 
 
@@ -19,10 +20,14 @@ class GemmPipeline:
     unroll_k32: bool = True
     lds_buffers: int = 1
     skip_terminal_stage: bool = False
+    chunk_major_scales: bool = False
+    chain_panel_group: int = 0
 
     def __post_init__(self):
         if self.lds_buffers not in (1, 2):
             raise ValueError("prefill supports one or two LDS buffers")
+        if self.chain_panel_group not in (0, 1, 2):
+            raise ValueError("chained WMMA supports groups of one or two column panels")
 
 
 @dataclass(frozen=True)
@@ -34,6 +39,7 @@ class PrefillConfig:
     gate_up_rotation: int = 7
     max_gate_up_tiles: int = 1
     max_down_groups: int = 4
+    odd_down_groups: bool = False
     down_wave_columns: int = 64
     chain_gate_up: bool = True
     lds_layout: str = "padded"
@@ -44,7 +50,9 @@ class PrefillConfig:
     wave_down_reduce: bool = False
     group_major_down_slots: bool = False
     pack_down_slots: bool = False
+    down_reduction_stripes: int = 1
     gate_activation_lut: bool = False
+    preexpand_gate_activations: bool = False
 
     def __post_init__(self):
         if self.waves not in (2, 4):
@@ -59,6 +67,8 @@ class PrefillConfig:
             raise ValueError("maximum down column groups must be 1, 2, 4, or 8")
         if self.down_wave_columns not in (32, 64):
             raise ValueError("down projection supports 32 or 64 columns per wave")
+        if self.down_reduction_stripes not in (1, 2, 4):
+            raise ValueError("down reduction supports groups of 1, 2 or 4 stripes")
         if self.lds_layout not in ("padded", "compact", "swizzled"):
             raise ValueError("LDS layout must be padded, compact, or swizzled")
         if (
@@ -128,8 +138,8 @@ class PrefillConfig:
             and intermediate > 0
             and hidden % self.down_tile_n == 0
             and (2 * intermediate) % self.tile_n == 0
-            and hidden % K_CHUNK == 0
-            and intermediate % K_CHUNK == 0
+            and hidden % HALF_K_CHUNK == 0
+            and intermediate % HALF_K_CHUNK == 0
         )
 
     @staticmethod
@@ -142,9 +152,14 @@ class PrefillConfig:
         return self._column_tile_divisor(columns // self.tile_n, self.max_gate_up_tiles)
 
     def down_groups(self, columns: int) -> int:
-        return self._column_tile_divisor(
-            columns // self.down_tile_n, self.max_down_groups
-        )
+        tiles = columns // self.down_tile_n
+        if self.odd_down_groups:
+            return next(
+                groups
+                for groups in range(self.max_down_groups, 0, -1)
+                if tiles % groups == 0
+            )
+        return self._column_tile_divisor(tiles, self.max_down_groups)
 
     def down_activations_resident(self, hidden: int, intermediate: int) -> bool:
         return (
@@ -178,6 +193,8 @@ def prefill_geometry(
     if not DEFAULT_PREFILL_CONFIG.supports_shape(hidden, intermediate):
         if TWO_WAVE_PREFILL_CONFIG.supports_shape(hidden, intermediate):
             return TWO_WAVE_PREFILL_CONFIG
+        if TWO_WAVE_NARROW_DOWN_PREFILL_CONFIG.supports_shape(hidden, intermediate):
+            return TWO_WAVE_NARROW_DOWN_PREFILL_CONFIG
         raise ValueError(f"unsupported prefill shape: {hidden=}, {intermediate=}")
 
     # Narrow down panels reduce live accumulators for very short or long K.
@@ -262,8 +279,40 @@ def recommended_prefill_config(
         top_k=top_k,
         folded_weights=folded_weights,
     )
+    extra_groups = replace(
+        config,
+        max_down_groups=8 if hidden % K_CHUNK else config.max_down_groups,
+        odd_down_groups=True,
+    )
+    if extra_groups.down_groups(hidden) > config.down_groups(hidden):
+        config = extra_groups
+    if rows <= 512 and (hidden, intermediate) == (2048, 6 * K_CHUNK):
+        config = replace(config, down_wave_columns=32, max_down_groups=8)
+    if rows <= 512 and can_pack_gate_scales(hidden, intermediate, experts):
+        config = replace(
+            config,
+            gate_up_pipeline=replace(config.gate_up_pipeline, chunk_major_scales=True),
+        )
     if not folded_weights:
         return config
+    if rows <= 768 and (experts, hidden, intermediate, top_k) == (32, 1920, 384, 4):
+        config = replace(config, down_reduction_stripes=4)
+    dense = rows >= 2048 and rows * top_k >= experts * 16
+    if dense and (hidden, intermediate) == (2048, 512):
+        gate = replace(config.gate_up_pipeline, unroll_k32=False)
+        config = replace(config, gate_up_pipeline=gate)
+    if dense and (hidden, intermediate) in (
+        (2048, 128),
+        (2048, 256),
+        (2304, 384),
+        (1024, 2048),
+    ):
+        gate = replace(
+            config.gate_up_pipeline,
+            prefetch_next_chunk=intermediate == K_CHUNK,
+            chain_panel_group=2 if config.waves == 4 else 0,
+        )
+        config = replace(config, gate_up_pipeline=gate, preexpand_gate_activations=True)
     if intermediate == K_CHUNK and rows >= 512:
         return replace(
             config,
@@ -281,3 +330,14 @@ def recommended_prefill_config(
         )
         return replace(config, gate_activation_lut=True, pack_down_slots=pack)
     return config
+
+
+def can_pack_gate_scales(hidden: int, intermediate: int, experts: int) -> bool:
+    """Bound the extra scale storage to a measured checkpoint shard."""
+    scale_bytes = experts * 2 * intermediate * hidden // MX_BLOCK_K
+    return (
+        hidden >= 2048
+        and intermediate >= 2 * K_CHUNK
+        and experts >= 64
+        and scale_bytes <= 16 * 1024**2
+    )

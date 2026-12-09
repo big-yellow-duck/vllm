@@ -11,6 +11,7 @@ from vllm.model_executor.layers.fused_moe.experts import (
 )
 from vllm.model_executor.layers.fused_moe.experts.rdna4_mxfp4_w4a4_moe_config import (
     DEFAULT_PREFILL_CONFIG,
+    K_CHUNK,
     MAX_WEIGHT_EXPONENT_SPAN,
     MX_BLOCK_K,
     PrefillConfig,
@@ -20,6 +21,19 @@ from vllm.model_executor.layers.fused_moe.moe_align_block_size import (
 )
 from vllm.utils.math_utils import cdiv, round_up
 from vllm.v1.attention.ops.flydsl_kernels import _run_compiled
+
+
+def chunk_major_weight_scales(scales: torch.Tensor) -> torch.Tensor:
+    """Group neighboring columns' block scales within each K chunk."""
+    experts, columns, blocks = scales.shape
+    blocks_per_chunk = K_CHUNK // MX_BLOCK_K
+    if blocks % blocks_per_chunk:
+        blocks_per_chunk //= 2
+    return (
+        scales.view(experts, columns, blocks // blocks_per_chunk, blocks_per_chunk)
+        .transpose(1, 2)
+        .contiguous()
+    )
 
 
 def w_fold_ref(w_scale: torch.Tensor) -> torch.Tensor | None:
@@ -44,10 +58,11 @@ def _workspace_layout(
     words of eight) and scales of the input and of the SiLU-and-mul output,
     and the arrival counters."""
     rows = M * top_k
+    expanded = config.preexpand_gate_activations
     parts = [
         (rows * H, torch.bfloat16),
-        (M * H // 8, torch.int32),
-        (M * H // MX_BLOCK_K, torch.uint8),
+        (M * H // (4 if expanded else 8), torch.int32),
+        (M * H // MX_BLOCK_K, torch.int32 if expanded else torch.uint8),
         (rows * inter // 8, torch.int32),
         (rows * inter // MX_BLOCK_K, torch.uint8),
         (config.down_groups(H) * M if config.fuse_down_reduce else 0, torch.int32),
@@ -95,6 +110,7 @@ def mxfp4_moe(
     Every top-k id must name one of the w13.size(0) experts. workspace: at
     least workspace_bytes(M, top_k, H, I) bytes, not overlapping output.
     w13_ref / w2_ref: w_fold_ref of the weight scales.
+    Each projection expects chunk-major scales when its pipeline requests them.
     """
     M, top_k = topk_ids.shape
     H, inter = x.size(1), w13.size(1) // 2
@@ -111,9 +127,11 @@ def mxfp4_moe(
     )
     blocks = expert_ids.numel()
     stream = torch.cuda.current_stream(x.device)
-    w13, w13_scale, w2, w2_scale = [
-        t.view(torch.int32).view(-1) for t in (w13, w13_scale, w2, w2_scale)
-    ]
+    w13, w2 = [t.view(torch.int32).view(-1) for t in (w13, w2)]
+    gate_scale_dtype = torch.int16 if H % K_CHUNK else torch.int32
+    down_scale_dtype = torch.int16 if inter % K_CHUNK else torch.int32
+    w13_scale = w13_scale.view(gate_scale_dtype).view(-1)
+    w2_scale = w2_scale.view(down_scale_dtype).view(-1)
     # Stand-in for the kernel arguments a variant does not read.
     unused = num_post
 
@@ -121,8 +139,16 @@ def mxfp4_moe(
     routed_rows = M * top_k
     down_groups = config.down_groups(H)
     gate_up_groups = (2 * inter // config.tile_n) // config.gate_up_tiles(2 * inter)
+    quant = kernels.compile_quant(
+        config.quant_threads,
+        expand=config.preexpand_gate_activations,
+        chain=config.preexpand_gate_activations
+        and H % K_CHUNK == 0
+        and config.chain_gate_up
+        and w13_ref is not None,
+    )
     _run_compiled(
-        kernels.compile_quant(config.quant_threads),
+        quant,
         x.view(-1), aq, a_scale, quant_groups,
         cdiv(quant_groups, config.quant_threads), stream,
     )  # fmt: skip

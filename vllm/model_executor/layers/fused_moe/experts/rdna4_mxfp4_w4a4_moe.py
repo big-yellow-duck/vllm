@@ -30,8 +30,10 @@ from vllm.model_executor.layers.fused_moe.experts.ocp_mx_emulation_moe import (
 )
 from vllm.model_executor.layers.fused_moe.experts.rdna4_mxfp4_w4a4_moe_config import (
     DEFAULT_PREFILL_CONFIG,
+    TWO_WAVE_NARROW_DOWN_PREFILL_CONFIG,
     TWO_WAVE_PREFILL_CONFIG,
     PrefillConfig,
+    can_pack_gate_scales,
     recommended_prefill_config,
 )
 from vllm.model_executor.layers.quantization.utils.ocp_mx_utils import (
@@ -49,7 +51,7 @@ RDNA4_MXFP4_DECODE_MAX_TOKENS = 64
 class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
     """OCP MX emulation experts with W4A4 MXFP4 kernels (RDNA4)."""
 
-    kept_constants = ("_w13_fold_ref", "_w2_fold_ref")
+    kept_constants = ("_w13_fold_ref", "_w2_fold_ref", "_w13_chunk_major_scale")
 
     def __init__(self, moe_config: FusedMoEConfig, quant_config: FusedMoEQuantConfig):
         super().__init__(moe_config, quant_config)
@@ -80,13 +82,18 @@ class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
         # Prefill uses 32-bit offsets and reduces all top-k slots on this rank.
         self.prefill_max_tokens = 0
         self._w13_fold_ref = self._w2_fold_ref = None
+        self._w13_chunk_major_scale = None
         self._tune_prefill = False
         if w4a4 and current_platform.is_rocm():
             from vllm.platforms.rocm import on_gfx1201
 
             self._tune_prefill = on_gfx1201()
         supports_prefill = DEFAULT_PREFILL_CONFIG.supports_shape(H, inter) or (
-            self._tune_prefill and TWO_WAVE_PREFILL_CONFIG.supports_shape(H, inter)
+            self._tune_prefill
+            and (
+                TWO_WAVE_PREFILL_CONFIG.supports_shape(H, inter)
+                or TWO_WAVE_NARROW_DOWN_PREFILL_CONFIG.supports_shape(H, inter)
+            )
         )
         if (
             w4a4
@@ -108,6 +115,12 @@ class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
                 self._flydsl_moe = flydsl_moe
                 self._w13_fold_ref = flydsl_moe.w_fold_ref(self.w1_scale_val)
                 self._w2_fold_ref = flydsl_moe.w_fold_ref(self.w2_scale_val)
+                if self._tune_prefill and can_pack_gate_scales(
+                    H, inter, moe_config.num_local_experts
+                ):
+                    self._w13_chunk_major_scale = flydsl_moe.chunk_major_weight_scales(
+                        self.w1_scale_val
+                    )
                 self.prefill_max_tokens = (2**31 - 1) // (top_k * H * 2)
                 logger.info_once(
                     "W4A4 MXFP4 MoE batches of more than %d tokens run FlyDSL "
@@ -220,10 +233,16 @@ class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
                 apply_router_weight_on_input,
             )
         if prefill:
+            config = self._prefill_config(M)
+            gate_scales = (
+                self._w13_chunk_major_scale
+                if config.gate_up_pipeline.chunk_major_scales
+                else self.w1_scale_val
+            )
             self._flydsl_moe.mxfp4_moe(
                 hidden_states,
                 w1,
-                self.w1_scale_val,
+                gate_scales,
                 w2,
                 self.w2_scale_val,
                 topk_weights.float().contiguous(),
@@ -232,7 +251,7 @@ class RDNA4Mxfp4W4A4Experts(OCP_MXQuantizationEmulationTritonExperts):
                 workspace2,
                 self._w13_fold_ref,
                 self._w2_fold_ref,
-                config=self._prefill_config(M),
+                config=config,
             )
             return
         # workspace2 holds the fp32 SiLU-and-mul output: at least

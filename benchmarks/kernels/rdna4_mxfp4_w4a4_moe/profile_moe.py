@@ -18,11 +18,15 @@ from tune import (
     CASES,
     PIPELINE_TRIALS,
     STRATEGY_TRIALS,
+    audited_at,
+    benchmark_cases,
     expert_blocks,
     pipeline_candidates,
+    prepare_layer,
     recommendation,
     schedules,
     strategy_candidates,
+    trial_candidates,
 )
 
 
@@ -91,8 +95,7 @@ def warm_forward(launch, label, dump_root, assemblies):
     return paths
 
 
-def profile_case(name, args, roctx, flush, workloads, assemblies):
-    case = CASES[name]
+def profile_case(name, case, args, roctx, flush, workloads, assemblies):
     if args.routing:
         case = replace(case, routing=args.routing)
     e, h, inter, top_k = case.shape
@@ -115,10 +118,14 @@ def profile_case(name, args, roctx, flush, workloads, assemblies):
         not supported
         and not args.recommended
         and not (args.pipeline_study or args.strategy_study)
+        and args.trial_configs is None
     ):
         raise ValueError(f"no selected configuration supports {case.shape}")
     for rows in args.rows:
-        if args.strategy_study:
+        if args.trial_configs is not None:
+            chosen = recommendation(rows, case, [refs])
+            selected = trial_candidates(chosen, args.trial_configs, h, inter)
+        elif args.strategy_study:
             base = recommendation(rows, case, [refs], pipeline_only=True)
             config = recommendation(rows, case, [refs])
             selected = {
@@ -140,6 +147,13 @@ def profile_case(name, args, roctx, flush, workloads, assemblies):
             selected = {"selected": recommendation(rows, case, [refs])}
         else:
             selected = supported
+        selected = {
+            label: config
+            for label, config in selected.items()
+            if audited_at(args.audit, name, label, rows, config)
+        }
+        if not selected:
+            raise ValueError(f"no checked schedule supports {name} at {rows} rows")
         x, weights, ids = inputs(rows, h, e, top_k, gen, case.routing)
         out = torch.empty_like(x)
         scratch = torch.empty(
@@ -171,7 +185,7 @@ def profile_case(name, args, roctx, flush, workloads, assemblies):
             launch = partial(
                 candidate.mxfp4_moe,
                 x,
-                *layer,
+                *prepare_layer(layer, config),
                 weights,
                 ids,
                 out,
@@ -196,7 +210,15 @@ def profile_case(name, args, roctx, flush, workloads, assemblies):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path)
-    parser.add_argument("--case", choices=CASES, nargs="+", default=["qwen-tp2"])
+    parser.add_argument("--case", choices=CASES, nargs="+")
+    parser.add_argument(
+        "--shape",
+        type=int,
+        nargs=4,
+        action="append",
+        metavar=("EXPERTS", "HIDDEN", "INTERMEDIATE", "TOP_K"),
+        help="add a synthetic inference shape",
+    )
     parser.add_argument("--routing", choices=("uniform", "skewed"))
     parser.add_argument("--rows", nargs="+", type=int, default=[65, 512, 2491, 8192])
     parser.add_argument(
@@ -210,6 +232,12 @@ def main():
     study = parser.add_mutually_exclusive_group()
     study.add_argument("--pipeline-study", choices=PIPELINE_TRIALS, nargs="+")
     study.add_argument("--strategy-study", choices=STRATEGY_TRIALS, nargs="+")
+    study.add_argument(
+        "--trial-configs", type=Path, help="JSON with overrides of the selected config"
+    )
+    parser.add_argument(
+        "--audit", type=Path, help="profile only schedules with a clean resource audit"
+    )
     parser.add_argument("--isolate-phases", action="store_true")
     parser.add_argument(
         "--warm-cache",
@@ -221,7 +249,12 @@ def main():
     parser.add_argument("--dump-root", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    if args.snapshot is None and any(CASES[name].checkpoint_tp for name in args.case):
+    if args.trial_configs is not None:
+        args.trial_configs = json.loads(args.trial_configs.read_text())
+    if args.audit is not None:
+        args.audit = json.loads(args.audit.read_text())
+    cases = benchmark_cases(args.case, args.shape, ("qwen-tp2",))
+    if args.snapshot is None and any(case.checkpoint_tp for case in cases.values()):
         parser.error("give --snapshot when profiling checkpoint weights")
 
     roctx = ctypes.CDLL("librocprofiler-sdk-roctx.so")
@@ -237,8 +270,8 @@ def main():
     if args.dump_root is not None:
         os.environ["FLYDSL_DEBUG_DUMP_ASM"] = "1"
         os.environ["FLYDSL_RUNTIME_ENABLE_CACHE"] = "0"
-    for name in args.case:
-        profile_case(name, args, roctx, flush, workloads, assemblies)
+    for name, case in cases.items():
+        profile_case(name, case, args, roctx, flush, workloads, assemblies)
         args.out.write_text(json.dumps(workloads, indent=2) + "\n")
 
 

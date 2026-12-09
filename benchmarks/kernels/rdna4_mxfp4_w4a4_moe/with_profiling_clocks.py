@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
-"""Run a counter collection with scoped AMDGPU standard profiling clocks."""
+"""Run a counter collection with a scoped AMDGPU profiling state."""
 
 import argparse
 import ctypes
@@ -12,11 +12,13 @@ from contextlib import ExitStack
 GET_STABLE_PSTATE = 5
 SET_STABLE_PSTATE = 6
 STANDARD = 1
+PEAK = 4
 NONE = 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state", choices=("standard", "peak"), default="standard")
     parser.add_argument(
         "render_node", help="DRM render node for the GPU being measured"
     )
@@ -73,7 +75,8 @@ def main():
             raise RuntimeError(
                 f"{args.render_node} already has profiling state {state.value}"
             )
-        drm.amdgpu_cs_ctx_stable_pstate(context, SET_STABLE_PSTATE, STANDARD, None)
+        profile_state = STANDARD if args.state == "standard" else PEAK
+        drm.amdgpu_cs_ctx_stable_pstate(context, SET_STABLE_PSTATE, profile_state, None)
         cleanup.callback(
             drm.amdgpu_cs_ctx_stable_pstate, context, SET_STABLE_PSTATE, NONE, None
         )

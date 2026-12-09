@@ -7,6 +7,38 @@ uses the [archived prefill implementation](results/roofline-next/prior-source.ta
 from before the final roofline tuning pass. The profiling runs compare both
 schedules in the branch's kernel source.
 
+## Iterative tuning
+
+The next pass compares with `89bf17d` on two R9700s. Ordinary-clock graph
+latency fell **4.02%** across the original 54 shape and length pairs. The
+36 configurations that changed improved **5.94%** on a geometric mean.
+The second card and an alternate routing sweep each reproduced a **4.05%**
+reduction. The checkpoint cases use rank-0 Qwen4 TP1, TP2, and TP4 weights.
+All graph runs use generated activations and routes.
+
+The selector packs gate/up scales for selected short prompts, reuses
+pre-expanded FP8 activations and interleaves independent WMMA chains on
+selected dense shapes, and chooses down groups from the column-tile
+divisors. K64 chunks extend the supported expert geometries. With
+synthetic weights on the 2,880 × 704 geometry at 192 rows, five down
+groups lowered latency by **32.3%** against a single K64 down group.
+
+| Projection | Rows | Published → tuned |
+| --- | ---: | ---: |
+| Qwen4 TP2 gate/up GL2 read requests | 512 | 376.7 → 248.3 MB |
+| Qwen4 TP2 gate/up useful throughput | 8,192 | 94.4 → 100.7 TFLOP/s |
+| Odd-K down useful throughput | 2,491 | 62.1 → 71.5 TFLOP/s |
+
+The chart uses GL2 read requests and estimated GL2 write requests with
+R9700 FP8 and GDDR reference lines. The 153 targeted tests passed.
+Eager outputs and changed-input graph replays matched bitwise. The
+resource audit covered 504 selected dispatches across 84 shape and length
+combinations, with zero VGPR spills, SGPR spills, scratch bytes, and
+measured LDS bank conflicts.
+[Paired timing data](results/roofline-iterative/latency.csv) ·
+[Roofline](results/roofline-iterative/roofline.png) ·
+[Roofline point data](results/roofline-iterative/roofline.csv)
+
 ## Results
 
 The ordinary-clock benchmark ran on AMD Radeon AI PRO R9700 cards. It covers

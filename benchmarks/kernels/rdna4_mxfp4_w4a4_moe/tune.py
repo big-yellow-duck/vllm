@@ -84,6 +84,20 @@ STRATEGY_TRIALS = (
 )
 
 
+def benchmark_cases(names, shapes, defaults):
+    cases = {name: CASES[name] for name in names or (() if shapes else defaults)}
+    for values in shapes or ():
+        e, h, inter, k = values
+        if min(values) <= 0 or k > e:
+            raise ValueError(f"invalid MoE shape: {values}")
+        if not prefill_config.TWO_WAVE_NARROW_DOWN_PREFILL_CONFIG.supports_shape(
+            h, inter
+        ):
+            raise ValueError(f"prefill cannot tile hidden={h}, intermediate={inter}")
+        cases[f"e{e}-h{h}-i{inter}-k{k}"] = Case((e, h, inter, k))
+    return cases
+
+
 def schedules():
     default = DEFAULT_PREFILL_CONFIG
     buffered = prefill_config.GemmPipeline(lds_buffers=2)
@@ -261,6 +275,30 @@ def strategy_candidates(config, *, selected):
     }
 
 
+def trial_candidates(config, overrides, hidden, intermediate):
+    candidates = {"baseline": config}
+    for label, fields in overrides.items():
+        fields = dict(fields)
+        for projection in ("gate_up_pipeline", "down_pipeline"):
+            if projection in fields:
+                fields[projection] = replace(
+                    getattr(config, projection), **fields[projection]
+                )
+        trial = replace(config, **fields)
+        if trial.supports_shape(hidden, intermediate):
+            candidates[label] = trial
+    return candidates
+
+
+def prepare_layer(layer, config):
+    w13, s13, w2, s2 = layer
+    if getattr(config.gate_up_pipeline, "chunk_major_scales", False):
+        s13 = candidate.chunk_major_weight_scales(s13)
+    if getattr(config.down_pipeline, "chunk_major_scales", False):
+        s2 = candidate.chunk_major_weight_scales(s2)
+    return w13, s13, w2, s2
+
+
 def audited_at(audit, case, schedule, rows, config):
     if audit is None:
         return True
@@ -345,7 +383,7 @@ def measure(rows, case, layers, refs, configs, args, gen, previous):
             x,
             weights,
             ids,
-            layers,
+            [prepare_layer(layer, config) for layer in layers],
             refs,
             outputs,
             workspace,
@@ -404,6 +442,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cohort", choices=("screen", "holdout"), default="screen")
     parser.add_argument("--case", choices=CASES, nargs="+")
+    parser.add_argument(
+        "--shape",
+        type=int,
+        nargs=4,
+        action="append",
+        metavar=("EXPERTS", "HIDDEN", "INTERMEDIATE", "TOP_K"),
+        help="add a synthetic inference shape",
+    )
     parser.add_argument("--routing", choices=("uniform", "skewed"))
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--rows", type=int, nargs="+")
@@ -418,6 +464,9 @@ def main():
     study = parser.add_mutually_exclusive_group()
     study.add_argument("--pipeline-study", choices=PIPELINE_TRIALS, nargs="+")
     study.add_argument("--strategy-study", choices=STRATEGY_TRIALS, nargs="+")
+    study.add_argument(
+        "--trial-configs", type=Path, help="JSON with overrides of the selected config"
+    )
     parser.add_argument("--previous-source", type=Path)
     parser.add_argument(
         "--audit",
@@ -425,11 +474,13 @@ def main():
         help="restrict candidates to schedules that passed counter and spill checks",
     )
     args = parser.parse_args()
-    if args.previous_source and (args.pipeline_study or args.strategy_study) != [
-        "selected"
-    ]:
+    if (
+        args.previous_source
+        and args.trial_configs is None
+        and (args.pipeline_study or args.strategy_study) != ["selected"]
+    ):
         parser.error(
-            "--previous-source requires a study with only the selected schedule"
+            "--previous-source requires trial configs or a study with selected only"
         )
     with TemporaryDirectory(prefix="prefill-timing-") as directory:
         previous = (
@@ -443,7 +494,9 @@ def main():
 def run(args, previous):
     torch.set_num_threads(2)
     device = torch.cuda.get_device_properties(0)
-    names = args.case or (SCREEN if args.cohort == "screen" else HOLDOUT)
+    cases = benchmark_cases(
+        args.case, args.shape, SCREEN if args.cohort == "screen" else HOLDOUT
+    )
     rows_to_run = args.rows or (
         (65, 128, 256, 768, 2048, 4096, 8192)
         if args.cohort == "screen"
@@ -454,6 +507,11 @@ def run(args, previous):
         selected = {"default", "swizzled-two-waves", *args.schedule}
         options = {name: config for name, config in options.items() if name in selected}
     audit = json.loads(args.audit.read_text()) if args.audit is not None else None
+    trials = (
+        json.loads(args.trial_configs.read_text())
+        if args.trial_configs is not None
+        else None
+    )
     report = {
         "gpu": repr(device),
         "seed": args.seed,
@@ -466,8 +524,7 @@ def run(args, previous):
         "cases": {},
     }
     variants = args.pipeline_study or args.strategy_study
-    for index, name in enumerate(names):
-        case = CASES[name]
+    for index, (name, case) in enumerate(cases.items()):
         if args.routing:
             case = replace(case, routing=args.routing)
         _, h, inter, _ = case.shape
@@ -481,7 +538,7 @@ def run(args, previous):
                 or audit[name].get(label, {}).get("pass")
             )
         }
-        if not configs and not args.recommended and not variants:
+        if not configs and not args.recommended and not variants and trials is None:
             raise ValueError(f"no checked schedule supports {name}")
         gen = torch.Generator().manual_seed(args.seed + index)
         layers = get_layers(case, args, gen)
@@ -495,23 +552,45 @@ def run(args, previous):
             "results": [],
         }
         for rows in rows_to_run:
-            if variants:
+            if variants or trials is not None:
                 chosen = recommendation(rows, case, refs)
-                if args.strategy_study:
+                if trials is not None:
+                    candidates = trial_candidates(chosen, trials, h, inter)
+                elif args.strategy_study:
                     base = recommendation(rows, case, refs, pipeline_only=True)
                     candidates = strategy_candidates(base, selected=chosen)
                 else:
                     base = recommendation(rows, case, refs, geometry_only=True)
                     candidates = pipeline_candidates(base, h, inter, selected=chosen)
+                archived_config = (
+                    recommendation(
+                        rows,
+                        case,
+                        refs,
+                        previous=previous[1].recommended_prefill_config,
+                    )
+                    if previous is not None
+                    else None
+                )
                 selected = {
                     label: config
                     for label, config in candidates.items()
-                    if (label == "baseline" or label in variants)
-                    and audited_at(audit, name, label, rows, config)
+                    if (trials is not None or label == "baseline" or label in variants)
+                    and (
+                        audited_at(audit, name, label, rows, config)
+                        or (
+                            label == "baseline"
+                            and archived_config is not None
+                            and audited_at(audit, name, label, rows, archived_config)
+                        )
+                    )
                 }
                 if "baseline" not in selected:
                     raise ValueError(f"baseline failed the audit for {name} at {rows}")
-                if "selected" in variants and "selected" not in selected:
+                if (
+                    "selected" in (trials or variants or ())
+                    and "selected" not in selected
+                ):
                     raise ValueError(
                         f"selected schedule failed the audit for {name} at {rows}"
                     )

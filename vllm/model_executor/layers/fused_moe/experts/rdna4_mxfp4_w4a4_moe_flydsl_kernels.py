@@ -16,6 +16,7 @@ import flydsl.expr as fx
 from flydsl.expr import const_expr, gpu, range_constexpr
 
 from vllm.model_executor.layers.fused_moe.experts.rdna4_mxfp4_w4a4_moe_config import (
+    HALF_K_CHUNK,
     K_CHUNK,
     MX_BLOCK_K,
     WAVE_COLUMNS,
@@ -173,9 +174,8 @@ def _round_bf16(v):
 
 
 @functools.cache
-def compile_quant(threads: int):
-    """MXFP4 quantization of bf16 rows [R, K]: codes [R, K/2] (as int32
-    words) and E8M0 scales [R, K/32] (uint8). One thread per 32 values."""
+def compile_quant(threads: int, *, expand: bool = False, chain: bool = False):
+    """Quantize a K32 block per thread and optionally stage its exact FP8 codes."""
 
     @flyc.kernel
     def mxfp4_moe_quant(x: fx.Tensor, q: fx.Tensor, s: fx.Tensor, groups: fx.Int32):
@@ -197,8 +197,43 @@ def compile_quant(threads: int):
                 for bi in range_constexpr(8):
                     word = word | (_code(vals[wi * 8 + bi], inv) << (4 * bi))
                 words.append(word)
-            _g_st(bq, g * 4, _vec(words, fx.Int32), 4, fx.Int32)
-            _g_st(bs, g, _vec([(sexp + 127).to(fx.Uint8)], fx.Uint8), 1, fx.Uint8)
+            if const_expr(expand):
+                eb = sexp + 127
+                factor_exponent = eb + 6
+                span = fx.Int32(0)
+                encoded = []
+                if const_expr(chain):
+                    mx = fx.max(eb, eb.shuffle_xor(1, 32))
+                    mx = fx.max(mx, mx.shuffle_xor(2, 32))
+                    mn = fx.min(eb, eb.shuffle_xor(1, 32))
+                    mn = fx.min(mn, mn.shuffle_xor(2, 32))
+                    span = (mx >= 7).select(mx - mn, fx.Int32(99))
+                    ok = span <= 9
+                    factor_exponent = ok.select(mx - 6, factor_exponent)
+                    low, high = _magnitude_words((11 - mx + eb) * 0x08080808)
+                    low = ok.select(low, fx.Int32(0x0C080400))
+                    high = ok.select(high, fx.Int32(0x1C181410))
+                    for j in range_constexpr(4):
+                        pair = _frag_wf(words[j], low, high).bitcast(fx.Int32)
+                        encoded.extend([pair[0], pair[1]])
+                else:
+                    for j in range_constexpr(4):
+                        pair = _frag(words[j]).bitcast(fx.Int32)
+                        encoded.extend([pair[0], pair[1]])
+                for half in range_constexpr(2):
+                    _g_st(
+                        bq,
+                        g * 8 + half * 4,
+                        _vec(encoded[half * 4 : half * 4 + 4], fx.Int32),
+                        4,
+                        fx.Int32,
+                    )
+                # The low nine bits hold the biased factor exponent.
+                metadata = factor_exponent | (span << 9)
+                _g_st(bs, g, _vec([metadata], fx.Int32), 1, fx.Int32)
+            else:
+                _g_st(bq, g * 4, _vec(words, fx.Int32), 4, fx.Int32)
+                _g_st(bs, g, _vec([(sexp + 127).to(fx.Uint8)], fx.Uint8), 1, fx.Uint8)
 
     @flyc.jit
     def launch(
@@ -256,16 +291,21 @@ def compile_gemm(
     Down reads those slot values, applies the router weight, and reduces
     the BF16 slot outputs in slot order.
     """
-    CHAIN = gate_up and fold_weights and config.chain_gate_up
+    SHORT_CHUNK = K % K_CHUNK != 0
+    CHUNK_K = HALF_K_CHUNK if SHORT_CHUNK else K_CHUNK
+    K_BLOCKS = CHUNK_K // MX_BLOCK_K
+    CHAIN = not SHORT_CHUNK and gate_up and fold_weights and config.chain_gate_up
     A_DIV = top_k if gate_up else 1
     FUSE_REDUCTION = not gate_up and config.fuse_down_reduce
     WAVE_REDUCTION = FUSE_REDUCTION and config.wave_down_reduce
     PACKED_SLOTS = FUSE_REDUCTION and config.pack_down_slots
     GROUPED_SLOTS = FUSE_REDUCTION and (config.group_major_down_slots or PACKED_SLOTS)
     GATE_ACTIVATION_LUT = CHAIN and config.gate_activation_lut
+    EXPANDED_ACTIVATIONS = gate_up and config.preexpand_gate_activations
     DOWN_GROUPS = 1 if gate_up else config.down_groups(N)
     ROTATION = config.gate_up_rotation if gate_up else 0
     pipeline = config.gate_up_pipeline if gate_up else config.down_pipeline
+    CHAIN_PANEL_GROUP = pipeline.chain_panel_group
 
     TILE_M = config.tile_m
     TILE_N = config.tile_n if gate_up else config.down_tile_n
@@ -294,8 +334,12 @@ def compile_gemm(
         ),
         0,
     )
+    REDUCE_STRIPES = (
+        GROUP_COLUMNS // (REDUCE_THREADS * REDUCE_WIDTH) if REDUCE_WIDTH else 0
+    )
+    STRIPES_PER_BATCH = config.down_reduction_stripes
     PACKED_PANELS = N_PANELS if PACKED_SLOTS else 0
-    K_CHUNKS = K // K_CHUNK
+    K_CHUNKS = K // CHUNK_K
     LOADS_PER_THREAD = TILE_N * 4 // THREADS
     INTERMEDIATE = N // 2
     LDS_BUFFERS = pipeline.lds_buffers
@@ -308,7 +352,7 @@ def compile_gemm(
     ACTIVATION_SLOT_WORDS = TILE_M * ACTIVATION_LDS_PITCH
     FACTOR_LDS_PITCH = config.factor_lds_pitch
     FACTOR_SLOT_WORDS = (K_CHUNK // MX_BLOCK_K) * FACTOR_LDS_PITCH
-    assert N % TILE_N == 0 and K % K_CHUNK == 0 and THREADS == 4 * TILE_M
+    assert N % TILE_N == 0 and K % CHUNK_K == 0 and THREADS == 4 * TILE_M
     assert not FUSE_REDUCTION or REDUCE_WIDTH > 0
 
     @fx.struct
@@ -446,6 +490,8 @@ def compile_gemm(
 
             # Four threads load a row, one 16-byte piece per K32 block.
             k_block, load_row = tid % 4, tid // 4
+            if const_expr(SHORT_CHUNK):
+                k_block = k_block % K_BLOCKS
             load_slot = _g_ld(sorted_slots, row_block * TILE_M + load_row, 1, fx.Int32)[
                 0
             ]
@@ -482,9 +528,17 @@ def compile_gemm(
                 load_columns.append((r, col))
 
             def prefetch_activations(chunk):
+                if const_expr(EXPANDED_ACTIVATIONS):
+                    group = input_row * SCALES_PER_ROW + chunk * K_BLOCKS + k_block
+                    activation_words = []
+                    for half in range_constexpr(2):
+                        v = _g_ld(activation_codes, group * 8 + half * 4, 4, fx.Int32)
+                        activation_words.extend(v[j] for j in range(4))
+                    row_scale = _g_ld(activation_scales, group, 1, fx.Int32)[0]
+                    return activation_words, row_scale
                 v = _g_ld(
                     activation_codes,
-                    input_row * WORDS_PER_ROW + chunk * 16 + k_block * 4,
+                    input_row * WORDS_PER_ROW + chunk * (CHUNK_K // 8) + k_block * 4,
                     4,
                     fx.Int32,
                 )
@@ -503,7 +557,7 @@ def compile_gemm(
                 else:
                     sa = _g_ld(
                         activation_scales,
-                        input_row * SCALES_PER_ROW + chunk * 4 + k_block,
+                        input_row * SCALES_PER_ROW + chunk * K_BLOCKS + k_block,
                         1,
                         fx.Uint8,
                     )[0]
@@ -519,7 +573,7 @@ def compile_gemm(
                 for i in range_constexpr(LOADS_PER_THREAD):
                     off = (
                         (weight_tile_base + load_columns[i][1]) * WORDS_PER_ROW
-                        + chunk * 16
+                        + chunk * (CHUNK_K // 8)
                         + k_block * 4
                     )
                     v = _g_ld(weight_codes, off, 4, fx.Int32)
@@ -530,17 +584,45 @@ def compile_gemm(
                     activation_words, row_scale = prefetch_activations(chunk)
                 scale_words = []
                 for n_panel in range_constexpr(N_PANELS):
-                    row = weight_tile_base + wave_columns[n_panel] + lane_row
-                    weight_scale_words = _g_ld(
-                        weight_scales, row * (SCALES_PER_ROW // 4) + chunk, 1, fx.Int32
-                    )[0]
+                    if const_expr(SHORT_CHUNK):
+                        column = (
+                            column_tile * TILE_STRIDE + wave_columns[n_panel] + lane_row
+                        )
+                        if const_expr(pipeline.chunk_major_scales):
+                            off = (expert * K_CHUNKS + chunk) * N + column
+                        else:
+                            off = (expert * N + column) * K_CHUNKS + chunk
+                        weight_scale_words = (
+                            _g_ld(weight_scales, off, 1, fx.Int16)[0].to(fx.Int32)
+                            & 0xFFFF
+                        )
+                    elif const_expr(pipeline.chunk_major_scales):
+                        column = (
+                            column_tile * TILE_STRIDE + wave_columns[n_panel] + lane_row
+                        )
+                        scale_offset = (expert * K_CHUNKS + chunk) * N + column
+                        weight_scale_words = _g_ld(
+                            weight_scales, scale_offset, 1, fx.Int32
+                        )[0]
+                    else:
+                        row = weight_tile_base + wave_columns[n_panel] + lane_row
+                        weight_scale_words = _g_ld(
+                            weight_scales,
+                            row * (SCALES_PER_ROW // 4) + chunk,
+                            1,
+                            fx.Int32,
+                        )[0]
                     scale_words.append(weight_scale_words)
                 return weight_words, activation_words, row_scale, scale_words
 
             def stage_activations(activation_words, row_scale, buffers):
                 lds_factors, _, lds_activations, lds_spans = buffers
                 enc = []
-                if const_expr(CHAIN):
+                if const_expr(EXPANDED_ACTIVATIONS):
+                    enc = activation_words
+                    fa_ = _pow2(row_scale & 0x1FF)
+                    span = row_scale >> 9
+                elif const_expr(CHAIN):
                     # A row whose block exponents span at
                     # most 9 (largest mx >= 7) is staged folded: code *
                     # 2^(6 - (mx - e_b)) in E4M3 (exact), factor 2^(mx - 133)
@@ -572,6 +654,12 @@ def compile_gemm(
                             v = _frag(activation_words[j]).bitcast(fx.Int32)
                             enc.extend([ok.select(f[0], v[0]), ok.select(f[1], v[1])])
                     fa_ = ok.select(_pow2(mx - 6), _pow2(eb + 6))
+                else:
+                    for j in range_constexpr(4):
+                        v = _frag(activation_words[j]).bitcast(fx.Int32)
+                        enc.extend([v[0], v[1]])
+                    fa_ = _pow2(fx.Int32(row_scale) + 6)
+                if const_expr(CHAIN):
                     # Reduce the spans of the eight rows loaded by this wave.
                     for off in (4, 8, 16):
                         span = fx.max(span, span.shuffle_xor(off, 32))
@@ -583,11 +671,6 @@ def compile_gemm(
                             1,
                             fx.Int32,
                         )
-                else:
-                    for j in range_constexpr(4):
-                        v = _frag(activation_words[j]).bitcast(fx.Int32)
-                        enc.extend([v[0], v[1]])
-                    fa_ = _pow2(fx.Int32(row_scale) + 6)
                 for q in range_constexpr(2):
                     quad = _vec(enc[4 * q : 4 * q + 4], fx.Int32)
                     _lds_st(
@@ -622,6 +705,13 @@ def compile_gemm(
                         )
                 if const_expr(not REUSE_ACTIVATIONS):
                     stage_activations(activation_words, row_scale, buffers)
+
+            def publish_chunk(weight_words, activation_words, row_scale, slot):
+                if const_expr(SHORT_CHUNK):
+                    if tid % 4 < K_BLOCKS:
+                        stage_chunk(weight_words, activation_words, row_scale, slot)
+                else:
+                    stage_chunk(weight_words, activation_words, row_scale, slot)
 
             def compute_column_tile(column_tile, first_scales):
                 """Consume one column tile and stage the next."""
@@ -659,7 +749,7 @@ def compile_gemm(
                         _lds_barrier()
                         write_slot = read_slot
                     weights, activations, row_scale, _ = payload
-                    stage_chunk(weights, activations, row_scale, write_slot)
+                    publish_chunk(weights, activations, row_scale, write_slot)
                     _lds_barrier()
 
                 def activation_fragments(lds_activations, m_panel, k_block):
@@ -755,6 +845,40 @@ def compile_gemm(
                         activation_factors(lds_factors, m, 0) for m in range(M_PANELS)
                     ]
                     updated = [None] * ACC_VALUES
+                    if const_expr(CHAIN_PANEL_GROUP):
+                        # Issue independent dot products between dependent WMMAs.
+                        for first in range_constexpr(0, N_PANELS, CHAIN_PANEL_GROUP):
+                            dots = [zero] * (CHAIN_PANEL_GROUP * M_PANELS)
+                            for k_block in range_constexpr(4):
+                                weights = [
+                                    weight_fragments(
+                                        lds_weights,
+                                        first + n,
+                                        k_block,
+                                        scale_words[first + n],
+                                    )
+                                    for n in range(CHAIN_PANEL_GROUP)
+                                ]
+                                for half in range_constexpr(2):
+                                    for n in range_constexpr(CHAIN_PANEL_GROUP):
+                                        for m in range_constexpr(M_PANELS):
+                                            index = n * M_PANELS + m
+                                            dots[index] = _wmma(
+                                                a_fragments[k_block][m][half],
+                                                weights[n][half],
+                                                dots[index],
+                                            )
+                            for n in range_constexpr(CHAIN_PANEL_GROUP):
+                                for m in range_constexpr(M_PANELS):
+                                    dot = dots[n * M_PANELS + m]
+                                    offset = (m * N_PANELS + first + n) * 8
+                                    for i in range_constexpr(8):
+                                        updated[offset + i] = fx.fma(
+                                            dot[i],
+                                            factors[m][i],
+                                            accumulators[offset + i],
+                                        )
+                        return _vec(updated)
                     for n in range_constexpr(N_PANELS):
                         w_fragments = []
                         for k_block in range_constexpr(4):
@@ -778,13 +902,13 @@ def compile_gemm(
 
                 def accumulate_blocks(accumulators, scale_words, buffers):
                     if const_expr(UNROLL_K32):
-                        for block in range_constexpr(K_CHUNK // MX_BLOCK_K):
+                        for block in range_constexpr(K_BLOCKS):
                             accumulators = accumulate_block(
                                 accumulators, scale_words, block, buffers
                             )
                     else:
                         for block, state in range(
-                            0, K_CHUNK // MX_BLOCK_K, 1, init=[accumulators], unroll=1
+                            0, K_BLOCKS, 1, init=[accumulators], unroll=1
                         ):  # ty: ignore[no-matching-overload, not-iterable]
                             updated = accumulate_block(
                                 fx.Vector(state[0]),
@@ -970,7 +1094,7 @@ def compile_gemm(
             initial_weights, initial_activations, initial_row_scale, first_scales = (
                 prefetch_chunk(fx.Int32(0), first_tile)
             )
-            stage_chunk(
+            publish_chunk(
                 initial_weights, initial_activations, initial_row_scale, fx.Int32(0)
             )
             if const_expr(REUSE_ACTIVATIONS):
@@ -1060,28 +1184,42 @@ def compile_gemm(
                 fx.memory_fence(syncscope=agent, ordering=fx.AtomicOrdering.Acquire)
 
                 def reduce_token(tok, reducer_lane):
-                    for c in range_constexpr(
-                        GROUP_COLUMNS // (REDUCE_THREADS * REDUCE_WIDTH)
-                    ):
-                        col = (
+                    for first in range_constexpr(0, REDUCE_STRIPES, STRIPES_PER_BATCH):
+                        end = min(first + STRIPES_PER_BATCH, REDUCE_STRIPES)
+                        columns = [
                             column_group * GROUP_COLUMNS
                             + (c * REDUCE_THREADS + reducer_lane) * REDUCE_WIDTH
-                        )
-                        acc = [fx.Float32(0.0)] * REDUCE_WIDTH
-                        for k in range_constexpr(top_k):
-                            v = _g_ld(
-                                projection_output,
-                                slot_offset(tok * top_k + k, col),
-                                REDUCE_WIDTH,
-                                fx.BFloat16,
-                            )
-                            acc = [
-                                acc[j] + v[j].to(fx.Float32)
-                                for j in range(REDUCE_WIDTH)
+                            for c in range_constexpr(first, end)
+                        ]
+                        sums = [[fx.Float32(0.0)] * REDUCE_WIDTH for _ in columns]
+                        for slot_index in range_constexpr(top_k):
+                            # Interleave the stripe loads while keeping slot order.
+                            slot = tok * top_k + slot_index
+                            values = [
+                                _g_ld(
+                                    projection_output,
+                                    slot_offset(slot, column),
+                                    REDUCE_WIDTH,
+                                    fx.BFloat16,
+                                )
+                                for column in columns
                             ]
-                        _store_reduced_values(
-                            final_output, tok * N, col, acc, REDUCE_WIDTH, PACKED_PANELS
-                        )
+                            sums = [
+                                [
+                                    acc[j] + value[j].to(fx.Float32)
+                                    for j in range(REDUCE_WIDTH)
+                                ]
+                                for acc, value in zip(sums, values)
+                            ]
+                        for column, acc in zip(columns, sums):
+                            _store_reduced_values(
+                                final_output,
+                                tok * N,
+                                column,
+                                acc,
+                                REDUCE_WIDTH,
+                                PACKED_PANELS,
+                            )
 
                 if const_expr(WAVE_REDUCTION):
                     count = _lds_ld(lds_completed_tokens, fx.Int32(0), 1, fx.Int32)[0]

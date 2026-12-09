@@ -233,6 +233,7 @@ def test_rdna4_mxfp4_experts_match_emulation(
         RDNA4_MXFP4_DECODE_MAX_TOKENS,
         RDNA4Mxfp4W4A4Experts,
     )
+    from vllm.platforms.rocm import on_gfx1201
     from vllm.v1.worker.workspace import init_workspace_manager
 
     init_workspace_manager(torch.accelerator.current_device_index())
@@ -242,8 +243,9 @@ def test_rdna4_mxfp4_experts_match_emulation(
     out = _run_moe(RDNA4Mxfp4W4A4Experts, True, *args)
     ref = _run_moe(OCP_MXQuantizationEmulationTritonExperts, True, *args)
 
-    # The prefill kernels tile H by 256 and inter by 128 and run without EP.
-    prefill = H % 256 == 0 and inter % 128 == 0 and routing != "ep"
+    # gfx1201 can also launch the two-wave geometry with K64 chunks.
+    h_tile, i_tile = (64, 64) if on_gfx1201() else (256, 128)
+    prefill = H % h_tile == 0 and inter % i_tile == 0 and routing != "ep"
     decode = M <= RDNA4_MXFP4_DECODE_MAX_TOKENS
     assert calls == ([M] if decode else [])
     assert prefill_calls == ([M] if prefill and not decode else [])
@@ -272,8 +274,15 @@ def test_rdna4_mxfp4_experts_keep_w4a16_on_emulation(M, monkeypatch):
 
 
 @rdna4_only
+@pytest.mark.parametrize(
+    ("E", "H", "inter"),
+    [
+        pytest.param(64, 2048, 256, id="aligned"),
+        pytest.param(16, 2816, 704, id="k64-down"),
+    ],
+)
 @torch.inference_mode()
-def test_rdna4_mxfp4_prefill_in_cuda_graph_with_padding_rows(monkeypatch):
+def test_rdna4_mxfp4_prefill_in_cuda_graph_with_padding_rows(E, H, inter, monkeypatch):
     """A 72-token batch padded to an 80-row CUDA graph, replayed with new
     inputs: the real rows equal the emulation's whatever the padding rows hold
     (NaN here), and no replay sees the previous one's top-k arrival counts."""
@@ -283,8 +292,13 @@ def test_rdna4_mxfp4_prefill_in_cuda_graph_with_padding_rows(monkeypatch):
     )
     from vllm.v1.worker.workspace import init_workspace_manager
 
+    if inter % 128:
+        from vllm.platforms.rocm import on_gfx1201
+
+        if not on_gfx1201():
+            pytest.skip("The K64 geometry is selected on gfx1201")
     init_workspace_manager(torch.accelerator.current_device_index())
-    E, H, inter, top_k, M, real = 64, 2048, 256, 8, 80, 72
+    top_k, M, real = 8, 80, 72
     x, topk_w, topk_ids, w13, s13, w2, s2, _ = _inputs(M, E, H, inter, top_k, "topk", 0)
     prefill_calls = _spy_prefill(monkeypatch)
     with set_current_vllm_config(VllmConfig()):
@@ -320,23 +334,27 @@ def _dequant(w, s):
 def _block_order_gemm(a, w, rows_tok, topk_ids, rot=0, chained=None):
     """fp32 output of the FlyDSL grouped GEMM, modelled exactly: each
     32-element block sum is exact (fp64 here) and the blocks are added in K
-    order in fp32, expert e's starting at 4-block chunk (e * rot) mod the
-    chunk count and wrapping around. chained [rows, N, chunks] (bool): the
+    order in fp32, starting at chunk (expert * rot) modulo the chunk count
+    and wrapping around. chained [rows, N, chunks] (bool): the
     chunks whose four block sums are added as one exact sum."""
     E, N, KB = w.shape[0], w.shape[1], w.shape[2] // 32
+    blocks_per_chunk = 2 if KB % 4 else 4
+    chunks = KB // blocks_per_chunk
     out = torch.empty((rows_tok.numel(), N), dtype=torch.float32, device=a.device)
     for e in range(E):
         r = (topk_ids.reshape(-1) == e).nonzero().view(-1)
         xa = a[rows_tok[r]].view(r.numel(), KB, 32)
         bs = torch.einsum("rkj,nkj->rnk", xa, w[e].view(N, KB, 32))
         acc = torch.zeros((r.numel(), N), dtype=torch.float32, device=a.device)
-        for j in range(KB // 4):
-            c = (j + e * rot) % (KB // 4)
+        for j in range(chunks):
+            c = (j + e * rot) % chunks
+            start = c * blocks_per_chunk
+            end = start + blocks_per_chunk
             seq = acc
-            for kb in range(4 * c, 4 * c + 4):
+            for kb in range(start, end):
                 seq = (seq.double() + bs[:, :, kb]).float()
             if chained is not None:
-                one = (acc.double() + bs[:, :, 4 * c : 4 * c + 4].sum(-1)).float()
+                one = (acc.double() + bs[:, :, start:end].sum(-1)).float()
                 seq = torch.where(chained[r][:, :, c], one, seq)
             acc = seq
         out[r] = acc
@@ -383,6 +401,32 @@ def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, bm):
             (2048, 256),
             {"lds_layout": "swizzled", "waves": 2, "down_wave_columns": 32},
             id="narrow-down",
+        ),
+        pytest.param(
+            (2048, 256),
+            {"lds_layout": "swizzled", "preexpand_gate_activations": True},
+            id="expanded-gate",
+        ),
+        pytest.param(
+            (2816, 704),
+            {"lds_layout": "swizzled", "waves": 2},
+            id="k64-down",
+        ),
+        pytest.param(
+            (2880, 704),
+            {"lds_layout": "swizzled", "waves": 2, "down_wave_columns": 32},
+            id="k64-gate-and-down",
+        ),
+        pytest.param(
+            (1920, 384),
+            {
+                "lds_layout": "swizzled",
+                "waves": 2,
+                "odd_down_groups": True,
+                "wave_down_reduce": True,
+                "down_reduction_stripes": 4,
+            },
+            id="interleaved-down-stripes",
         ),
         pytest.param(
             (1920, 384),
@@ -507,7 +551,7 @@ def test_rdna4_mxfp4_prefill_matches_block_order_model(spread, w_span, shape, sc
 
     rows = torch.arange(M * top_k, device="cuda")
     chained = None
-    if r13 is not None:
+    if r13 is not None and H % prefill_config.K_CHUNK == 0 and config.chain_gate_up:
         # E8M0 scales of x as Quark's "even" mode picks them: the block
         # maximum rounded to a power of two (up from a mantissa of 0.75) / 4.
         amax = x.view(M, -1, 32).abs().amax(-1).view(torch.int16).int() & 0xFFFF

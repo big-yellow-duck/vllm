@@ -120,7 +120,7 @@ def collect(workloads, counters, write_counters=None):
     return output
 
 
-def plot(points, destination):
+def plot(points, destination, profile_state=None):
     cases = sorted({point["case"] for point in points})
     rows, columns = math.ceil(len(cases) / 2), min(2, len(cases))
     fig, axes = plt.subplots(
@@ -143,7 +143,7 @@ def plot(points, destination):
             np.minimum(PEAK_FP8_TFLOPS, PEAK_MEMORY_GBS * x / 1000),
             color="#384152",
             linewidth=1.7,
-            label="Published R9700 roofline",
+            label="R9700 FP8 / GDDR reference",
         )
         for index, schedule in enumerate(configs):
             for phase, (stage, color) in styles.items():
@@ -181,11 +181,14 @@ def plot(points, destination):
         ax.set_axis_off()
     axes[0, 0].legend(frameon=False, fontsize=8, loc="lower right")
     traffic = (
-        "GDDR read bytes + estimated GL2 write bytes"
+        "GL2 read bytes + estimated GL2 write bytes"
         if points[0]["write_mb_estimate"] is not None
-        else "GDDR read bytes"
+        else "GL2 read bytes"
     )
-    fig.suptitle("Expert GEMMs on R9700 under profiling clocks")
+    clocks = (
+        f"{profile_state} profiling clocks" if profile_state else "profiling clocks"
+    )
+    fig.suptitle(f"Expert GEMMs on R9700 under {clocks}")
     fig.supxlabel(f"Useful FLOP / ({traffic})")
     fig.supylabel("Useful TFLOP/s")
     fig.savefig(destination, dpi=180)
@@ -198,13 +201,14 @@ def main():
     parser.add_argument("--write-counters", type=Path)
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--table", type=Path, required=True)
+    parser.add_argument("--profile-state", choices=("standard", "peak"))
     args = parser.parse_args()
     points = collect(args.workloads, args.read_counters, args.write_counters)
     with args.table.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(points[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(points)
-    plot(points, args.image)
+    plot(points, args.image, args.profile_state)
 
 
 if __name__ == "__main__":
