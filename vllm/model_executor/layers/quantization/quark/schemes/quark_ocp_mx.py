@@ -87,10 +87,9 @@ class QuarkOCP_MX(QuarkScheme, InputHadamardFusable):
         else:
             self.packed_factor = Fraction(numerator=8, denominator=6)
 
-        if self.is_unpacked:
-            # MXFP8 runs on the shared kernel abstraction, which picks a native
-            # backend where one exists and emulates otherwise. The MXFP4/MXFP6
-            # warnings below do not apply.
+        if self.is_unpacked or self.weight_dtype == "mxfp4":
+            # MXFP4 and MXFP8 select their backend per layer. The emulation
+            # kernel issues its own warning when it is selected.
             return
 
         if not current_platform.supports_mx():

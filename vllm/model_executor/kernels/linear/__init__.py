@@ -155,6 +155,7 @@ from vllm.model_executor.kernels.linear.mxfp4 import (
 )
 from vllm.model_executor.kernels.linear.mxfp4.aiter import (
     AiterMxfp4LinearKernel,
+    AiterW4A16MxFp4LinearKernel,
 )
 from vllm.model_executor.kernels.linear.mxfp4.b12x import (
     B12xMxFp4LinearKernel,
@@ -405,6 +406,7 @@ _LINEAR_BACKEND_KERNEL_MAP: dict[str, set[type[LinearKernel]]] = {
         AiterFlyDSLMxfp8LinearKernel,
         AiterTritonMxfp8LinearKernel,
         AiterMxfp4LinearKernel,
+        AiterW4A16MxFp4LinearKernel,
     },
     "machete": {
         MacheteLinearKernel,
@@ -687,6 +689,7 @@ _POSSIBLE_MXFP4_KERNELS: dict[PlatformEnum, list[type[MxFp4LinearKernel]]] = {
     PlatformEnum.ROCM: [
         Rdna3W4A8MxFp4LinearKernel,
         AiterMxfp4LinearKernel,
+        AiterW4A16MxFp4LinearKernel,
         EmulationMxfp4LinearKernel,
     ],
     PlatformEnum.CPU: [
