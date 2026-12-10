@@ -51,6 +51,14 @@ dequantizes activations before the GEMM. For weight-only inference, set
 `--quantization-config.linear.activation null` to override the checkpoint's
 activation format.
 
+On one 40-CU gfx1151 GPU with `amd/Qwen3.8-27B-Quark-AWQ-MXFP4`, the
+fused backend scored 772/1,319 (58.53%) on five-shot GSM8K, compared with
+875/1,319 (66.34%) for the upstream emulation backend. The evaluator used
+greedy completions and a 256-token limit. Of the fused backend's responses,
+350 ended after one token and contained no parseable integer. The upstream
+backend produced 15 such responses. To select the tested upstream baseline
+on this device, set `VLLM_DISABLED_KERNELS=AiterW4A16MxFp4LinearKernel`.
+
 ## Quantization Process
 
 After installing Quark, we will use an example to illustrate how to use Quark.
