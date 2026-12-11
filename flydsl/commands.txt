@@ -1,0 +1,4 @@
+# Set MODEL_DIR to the local snapshot at a07bf63ed441cfa8b58731c2ad1ff60fe243ce91.
+# Run in the benchmark directory with vLLM and GuideLLM available.
+env HF_HUB_OFFLINE=1 vllm serve "$MODEL_DIR" --served-model-name QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4 --host 127.0.0.1 --port 8000 --quantization compressed-tensors --dtype bfloat16 --language-model-only --max-model-len 24576 --max-num-seqs 8 --max-num-batched-tokens 8192 --enable-prefix-caching --attention-backend ROCM_OCTAVE --kv-cache-dtype octave_k3v3_compact --kv-cache-memory-bytes 12884901888 --reasoning-parser qwen3 --kernel-config \{\"linear_backend_per_quant\":\{\"nvfp4_w4a4\":\"flydsl\"\}\}
+env HF_HUB_OFFLINE=1 guidellm run --config scenario.json --tokenizer kind=huggingface_auto\,model="$MODEL_DIR" --output kind=json\,path=flydsl/agent-multiturn-benchmarks.json
