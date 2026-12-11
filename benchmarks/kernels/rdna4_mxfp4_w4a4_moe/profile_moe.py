@@ -23,6 +23,7 @@ from tune import (
     expert_blocks,
     pipeline_candidates,
     prepare_layer,
+    prepare_layer_metadata,
     recommendation,
     schedules,
     strategy_candidates,
@@ -39,10 +40,31 @@ def marker(roctx, label):
         roctx.roctxRangePop()
 
 
+def prefill_phases(launch):
+    config = launch.keywords["config"]
+    if config.gate_up_pipeline.guarded_gate:
+        phases = ("quant", "whole_k_tiles", "gate_up", "gate_up_fallback", "down")
+    else:
+        phases = ("quant", "gate_up", "down")
+    if config.gate_weight_cache_experts:
+        phases = ("expand_gate", *phases)
+    has_tail = bool(config.down_tail_tiles(launch.args[0].shape[1]))
+    if config.down_pipeline.scale_only_exact_down:
+        phases = (*phases[:-1], "down_prepare", "down")
+        if has_tail:
+            phases = (*phases, "down_tail")
+        phases = (*phases, "down_fallback")
+        if has_tail:
+            phases = (*phases, "down_fallback_tail")
+    elif has_tail:
+        phases = (*phases, "down_tail")
+    return iter(phases)
+
+
 def profile_forward(roctx, label, launch, *, isolate_phases=False):
     run_compiled = candidate._run_compiled
     moe_sum = candidate.ops.moe_sum
-    phases = iter(("quant", "gate_up", "down"))
+    phases = prefill_phases(launch)
 
     def trace_phase(phase, fn, arguments):
         if isolate_phases:
@@ -71,27 +93,60 @@ def profile_forward(roctx, label, launch, *, isolate_phases=False):
         candidate.ops.moe_sum = moe_sum
 
 
-def warm_forward(launch, label, dump_root, assemblies):
-    if dump_root is None:
+def gate_issued_rows(arguments, config):
+    """Count the rows issued by adaptive exact tiles and their scaled fallback."""
+    sorted_slots, padded_count = arguments[4], arguments[6]
+    guard, flags, routed_rows, blocks = arguments[13:17]
+    tile_m = config.tile_m
+    blocks = min(blocks, sorted_slots.numel() // tile_m)
+    tiles = sorted_slots[: blocks * tile_m].view(blocks, tile_m)
+    use_full_tile = (tiles[:, tile_m // 2] < routed_rows) | (
+        (guard[0] != 0) & (flags[:blocks] != 0)
+    )
+    small_tile = tile_m // 2
+    if config.gate_up_pipeline.gate_adaptive_row_panels == 1:
+        small_tile = torch.where(
+            tiles[:, tile_m // 4] < routed_rows, small_tile, tile_m // 4
+        )
+    issued = torch.where(use_full_tile, tile_m, small_tile)
+    active = torch.arange(blocks, device=tiles.device) * tile_m < padded_count[0]
+    return torch.where(active, issued, 0).sum()
+
+
+def warm_forward(launch, label, dump_root, assemblies, workload):
+    config = launch.keywords["config"]
+    adaptive = config.gate_up_pipeline.gate_adaptive_row_panels
+    if dump_root is None and not adaptive:
         launch()
         return {}
     run_compiled = candidate._run_compiled
-    phases = iter(("quant", "gate_up", "down"))
+    phases = prefill_phases(launch)
     paths = {}
+    issued_rows = None
 
-    def dump_launch(launcher, *arguments):
+    def inspect_launch(launcher, *arguments):
+        nonlocal issued_rows
         phase = next(phases)
-        directory = assemblies.setdefault(id(launcher), dump_root / f"{label}_{phase}")
-        paths[phase] = str(directory)
-        os.environ["FLYDSL_DUMP_DIR"] = str(directory)
+        if dump_root is not None:
+            directory = assemblies.setdefault(
+                id(launcher), dump_root / f"{label}_{phase}"
+            )
+            paths[phase] = str(directory)
+            os.environ["FLYDSL_DUMP_DIR"] = str(directory)
+        if adaptive and phase == "gate_up":
+            # Down reuses the gate tile flags after this dispatch.
+            issued_rows = gate_issued_rows(arguments, config)
         run_compiled(launcher, *arguments)
 
     try:
-        candidate._run_compiled = dump_launch
+        candidate._run_compiled = inspect_launch
         launch()
     finally:
         candidate._run_compiled = run_compiled
-        os.environ["FLYDSL_DUMP_DIR"] = str(dump_root)
+        if dump_root is not None:
+            os.environ["FLYDSL_DUMP_DIR"] = str(dump_root)
+    if issued_rows is not None:
+        workload["gate_issued_rows"] = int(issued_rows)
     return paths
 
 
@@ -155,6 +210,9 @@ def profile_case(name, case, args, roctx, flush, workloads, assemblies):
         if not selected:
             raise ValueError(f"no checked schedule supports {name} at {rows} rows")
         x, weights, ids = inputs(rows, h, e, top_k, gen, case.routing)
+        if args.guard_fallback:
+            x[0, 64:96] *= 2.0**30
+            x[0, 128:160] *= 2.0**-25
         out = torch.empty_like(x)
         scratch = torch.empty(
             max(
@@ -168,6 +226,11 @@ def profile_case(name, case, args, roctx, flush, workloads, assemblies):
         for schedule, config in selected.items():
             label = f"{name}_{schedule}_m{rows}"
             row_blocks = expert_blocks(ids, e, config.tile_m)
+            down_blocks = (
+                row_blocks
+                if config.down_tile_m == config.tile_m
+                else expert_blocks(ids, e, config.down_tile_m)
+            )
             workloads[label] = {
                 "case": name,
                 "schedule": schedule,
@@ -177,11 +240,16 @@ def profile_case(name, case, args, roctx, flush, workloads, assemblies):
                 "active_experts": active_experts,
                 "row_blocks": row_blocks,
                 "padded_rows": row_blocks * config.tile_m,
+                "down_padded_rows": down_blocks * config.down_tile_m,
+                "down_tail_tiles": config.down_tail_tiles(h),
                 "folded": [ref is not None for ref in refs],
                 "config": asdict(config),
                 "estimated_lds_bytes": config.lds_bytes(h, inter),
             }
 
+            metadata = prepare_layer_metadata(layer, config)
+            if args.force_down_fallback and config.down_pipeline.scale_only_exact_down:
+                metadata["down_whole_k_norm_limit"] = 1
             launch = partial(
                 candidate.mxfp4_moe,
                 x,
@@ -192,9 +260,10 @@ def profile_case(name, case, args, roctx, flush, workloads, assemblies):
                 scratch,
                 *refs,
                 config=config,
+                **metadata,
             )
             workloads[label]["isa"] = warm_forward(
-                launch, label, args.dump_root, assemblies
+                launch, label, args.dump_root, assemblies, workloads[label]
             )
             torch.accelerator.synchronize()
             for _ in range(args.rounds):
@@ -220,6 +289,8 @@ def main():
         help="add a synthetic inference shape",
     )
     parser.add_argument("--routing", choices=("uniform", "skewed"))
+    parser.add_argument("--guard-fallback", action="store_true")
+    parser.add_argument("--force-down-fallback", action="store_true")
     parser.add_argument("--rows", nargs="+", type=int, default=[65, 512, 2491, 8192])
     parser.add_argument(
         "--schedule",

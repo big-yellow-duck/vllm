@@ -240,8 +240,23 @@ def benchmark_rows(rows, shape, layers, refs, config, args, gen):
     }
 
 
-def run_layer(fn, x, router_weights, ids, layers, refs, outputs, workspace, layer):
-    fn(x, *layers[layer], router_weights, ids, outputs[layer], workspace, *refs[layer])
+def run_layer(
+    fn,
+    x,
+    router_weights,
+    ids,
+    layers,
+    refs,
+    outputs,
+    workspace,
+    layer,
+    *,
+    metadata=None,
+):
+    fn(
+        x, *layers[layer], router_weights, ids, outputs[layer], workspace, *refs[layer],
+        **({} if metadata is None else metadata[layer]),
+    )  # fmt: skip
 
 
 def main():

@@ -21,6 +21,8 @@ from vllm.model_executor.layers.fused_moe.experts.ocp_mx_emulation_moe import (
 )
 from vllm.model_executor.layers.fused_moe.experts.rdna4_mxfp4_w4a4_moe_config import (
     GemmPipeline,
+    exact_down_config,
+    recommended_prefill_config,
 )
 from vllm.model_executor.layers.fused_moe.oracle.mxfp4 import (
     Mxfp4MoeBackend,
@@ -81,10 +83,433 @@ def test_batch_invariant_mode_selects_the_emulation(
         assert experts_cls is RDNA4Mxfp4W4A4Experts
 
 
+@pytest.mark.parametrize(
+    ("shape", "tokens", "proof", "use_merged_gate"),
+    [
+        ((208, 3328, 576, 7), 8191, True, False),
+        ((208, 3328, 576, 7), 8192, True, True),
+        ((208, 3328, 576, 7), 8192, False, False),
+        ((96, 2816, 512, 5), 9830, True, False),
+        ((96, 2816, 512, 5), 9831, True, True),
+        ((120, 3072, 512, 4), 15359, True, False),
+        ((120, 3072, 512, 4), 15360, True, True),
+        ((224, 3328, 512, 4), 14336, True, False),
+    ],
+)
+def test_early_shared_gate_requires_routed_density(
+    shape, tokens, proof, use_merged_gate
+):
+    experts, hidden, intermediate, top_k = shape
+    config = recommended_prefill_config(
+        rows=tokens,
+        hidden=hidden,
+        intermediate=intermediate,
+        experts=experts,
+        top_k=top_k,
+        folded_weights=True,
+        whole_k_gate_available=proof,
+        whole_k_down_available=True,
+    )
+    assert (config.gate_up_pipeline.gate_hybrid_row_panels == 4) == use_merged_gate
+
+
+@pytest.mark.parametrize(
+    ("tokens", "proof", "use_exact_down"),
+    [(7606, True, False), (7607, True, True), (7607, False, False)],
+)
+def test_earlier_odd_down_requires_prepared_proof(tokens, proof, use_exact_down):
+    config = recommended_prefill_config(
+        rows=tokens,
+        hidden=3328,
+        intermediate=576,
+        experts=208,
+        top_k=7,
+        folded_weights=True,
+        whole_k_gate_available=True,
+        whole_k_down_available=proof,
+    )
+    assert config.down_pipeline.scale_only_exact_down == use_exact_down
+
+
+@pytest.mark.parametrize(
+    ("tokens", "proof", "use_exact_down"),
+    [(9557, True, False), (9558, True, True), (9558, False, False)],
+)
+def test_earlier_aligned_down_checks_routed_density(tokens, proof, use_exact_down):
+    config = recommended_prefill_config(
+        rows=tokens,
+        hidden=3328,
+        intermediate=512,
+        experts=224,
+        top_k=6,
+        folded_weights=True,
+        whole_k_gate_available=True,
+        whole_k_down_available=proof,
+    )
+    assert config.down_pipeline.scale_only_exact_down == use_exact_down
+
+
+@pytest.mark.parametrize(
+    ("intermediate", "tokens", "proof", "use_merged_gate"),
+    [
+        (512, 16384, True, False),
+        (512, 16385, True, True),
+        (512, 32769, True, True),
+        (512, 65535, True, True),
+        (512, 65536, True, False),
+        (256, 8191, True, False),
+        (256, 8192, True, True),
+        (256, 16384, True, True),
+        (256, 16385, True, True),
+        (256, 32768, True, True),
+        (256, 32769, True, True),
+        (256, 65535, True, True),
+        (256, 65536, True, False),
+        (256, 8192, False, False),
+    ],
+)
+def test_checkpoint_merged_gate_windows(intermediate, tokens, proof, use_merged_gate):
+    config = recommended_prefill_config(
+        rows=tokens,
+        hidden=2048,
+        intermediate=intermediate,
+        experts=256,
+        top_k=8,
+        folded_weights=True,
+        whole_k_gate_available=proof,
+        whole_k_down_available=True,
+    )
+    assert (config.gate_up_pipeline.gate_hybrid_row_panels == 4) == use_merged_gate
+    min_row_panels = 0
+    if use_merged_gate and intermediate == 512:
+        min_row_panels = 2
+    elif use_merged_gate and tokens <= 16384:
+        min_row_panels = 1
+    assert config.gate_up_pipeline.gate_adaptive_row_panels == min_row_panels
+    assert config.down_pipeline.scale_only_exact_down == (
+        intermediate == 512 and 8192 <= tokens <= 65535
+    )
+
+
+@pytest.mark.parametrize(
+    ("tokens", "proof", "adaptive"),
+    [(8191, True, 0), (8192, True, 1), (8192, False, 0), (16385, True, 0)],
+)
+def test_adaptive_gate_tail_window(tokens, proof, adaptive):
+    config = recommended_prefill_config(
+        rows=tokens,
+        hidden=3328,
+        intermediate=576,
+        experts=208,
+        top_k=7,
+        folded_weights=True,
+        whole_k_gate_available=proof,
+        whole_k_down_available=True,
+    )
+    assert config.gate_up_pipeline.gate_adaptive_row_panels == adaptive
+
+
+@pytest.mark.parametrize(
+    ("experts", "hidden", "intermediate", "tokens", "proof", "use_exact_down"),
+    [
+        (168, 2816, 640, 6143, True, False),
+        (168, 2816, 640, 6144, True, True),
+        (208, 3072, 512, 7607, True, True),
+        (208, 3072, 512, 7607, False, False),
+    ],
+)
+def test_earlier_aligned_down_requires_density_and_proof(
+    experts, hidden, intermediate, tokens, proof, use_exact_down
+):
+    config = recommended_prefill_config(
+        rows=tokens,
+        hidden=hidden,
+        intermediate=intermediate,
+        experts=experts,
+        top_k=7,
+        folded_weights=True,
+        whole_k_gate_available=True,
+        whole_k_down_available=proof,
+    )
+    assert config.down_pipeline.scale_only_exact_down == use_exact_down
+
+
+@pytest.mark.parametrize(
+    ("tokens", "proof", "merged", "adaptive"),
+    [
+        (5119, True, False, 0),
+        (5120, False, False, 0),
+        (5120, True, True, 1),
+        (10239, True, True, 1),
+        (10240, True, True, 1),
+        (16384, True, True, 1),
+        (16385, True, True, 0),
+        (32768, True, True, 0),
+        (32769, True, False, 0),
+    ],
+)
+def test_wide_merged_gate_window(tokens, proof, merged, adaptive):
+    config = recommended_prefill_config(
+        rows=tokens,
+        hidden=4608,
+        intermediate=768,
+        experts=320,
+        top_k=8,
+        folded_weights=True,
+        whole_k_gate_available=proof,
+    )
+    gate = config.gate_up_pipeline
+    assert (gate.gate_hybrid_row_panels == 4) == merged
+    assert gate.gate_adaptive_row_panels == adaptive
+    assert (config.down_waves or config.waves) == 4
+
+
+@pytest.mark.parametrize(
+    ("tokens", "proof", "enabled"),
+    [
+        (4095, True, False),
+        (4096, True, True),
+        (4096, False, False),
+        (8191, True, True),
+    ],
+)
+def test_wide_exact_down_window(tokens, proof, enabled):
+    config = recommended_prefill_config(
+        rows=tokens,
+        hidden=4096,
+        intermediate=640,
+        experts=256,
+        top_k=8,
+        folded_weights=True,
+        whole_k_gate_available=True,
+        whole_k_down_available=proof,
+    )
+    assert config.down_pipeline.scale_only_exact_down == enabled
+    if enabled:
+        assert config.down_tile_m == 64
+        assert config.down_tile_n == 128
+        assert config.down_group_tiles == 4
+
+
+def test_wide_odd_exact_down_uses_the_short_k_stage():
+    shape = dict(
+        hidden=4352,
+        intermediate=832,
+        experts=240,
+        top_k=7,
+        folded_weights=True,
+        whole_k_gate_available=True,
+        whole_k_down_available=True,
+    )
+    for rows in (3072, 4388):
+        policy = recommended_prefill_config(rows=rows, **shape)
+        assert not policy.down_pipeline.scale_only_exact_down
+
+    config = recommended_prefill_config(rows=4389, **shape)
+    assert config.down_pipeline.scale_only_exact_down
+    assert config.down_pipeline.cooperative_down_weight_columns == 8
+    assert config.down_tile_m == 64
+    assert config.down_tile_n == 128
+    assert config.down_tail_tiles(4352) == 2
+
+
+def test_wider_exact_down_keeps_the_fallback_column_groups():
+    shape = dict(
+        hidden=4352,
+        intermediate=832,
+        experts=240,
+        top_k=7,
+        folded_weights=True,
+        whole_k_gate_available=True,
+        whole_k_down_available=True,
+    )
+    assert not recommended_prefill_config(rows=8777, **shape).widen_exact_down
+    config = recommended_prefill_config(rows=8778, **shape)
+    assert config.widen_exact_down
+    exact = exact_down_config(config, 4352)
+    assert config.down_tile_n == 128 and exact.down_tile_n == 256
+    assert config.down_tile_m == exact.down_tile_m == 64
+    assert config.down_groups(4352) == exact.down_groups(4352) == 9
+    assert config.down_tail_tiles(4352) == exact.down_tail_tiles(4352) == 2
+    assert config.down_tail_tile_n == exact.down_tail_tile_n == 128
+
+
+@pytest.mark.parametrize(
+    ("hidden", "intermediate", "proof", "wide_down"),
+    [
+        (3840, 896, True, True),
+        (3968, 704, True, True),
+        (3968, 704, False, False),
+        (3968, 768, True, True),
+        (3968, 640, True, False),
+    ],
+)
+def test_long_wide_down_window(hidden, intermediate, proof, wide_down):
+    config = recommended_prefill_config(
+        rows=32769,
+        hidden=hidden,
+        intermediate=intermediate,
+        experts=192,
+        top_k=6,
+        folded_weights=True,
+        whole_k_gate_available=True,
+        whole_k_down_available=proof,
+    )
+    assert config.down_pipeline.scale_only_exact_down == wide_down
+
+
+@pytest.mark.parametrize(
+    (
+        "experts",
+        "hidden",
+        "intermediate",
+        "top_k",
+        "proof",
+        "merged",
+        "exact_down",
+        "down_waves",
+    ),
+    [
+        (192, 3968, 704, 6, True, True, True, 4),
+        (240, 4352, 832, 7, True, True, True, 4),
+        (208, 3840, 768, 6, True, True, True, 2),
+        (192, 3968, 704, 6, False, False, True, 4),
+        (241, 4352, 832, 7, True, False, False, 2),
+    ],
+)
+def test_long_wide_gate_window(
+    experts, hidden, intermediate, top_k, proof, merged, exact_down, down_waves
+):
+    config = recommended_prefill_config(
+        rows=32769,
+        hidden=hidden,
+        intermediate=intermediate,
+        experts=experts,
+        top_k=top_k,
+        folded_weights=True,
+        whole_k_gate_available=proof,
+        whole_k_down_available=True,
+    )
+    gate = config.gate_up_pipeline
+    assert (gate.gate_hybrid_row_panels == 4) == merged
+    assert gate.gate_adaptive_row_panels == 0
+    assert config.down_pipeline.scale_only_exact_down == exact_down
+    assert (config.down_waves or config.waves) == down_waves
+
+
+@pytest.mark.parametrize(
+    ("experts", "hidden", "intermediate", "top_k", "gate_tiles"),
+    [
+        (72, 2304, 576, 4, 4),
+        (128, 3328, 640, 6, 8),
+        (192, 3072, 576, 7, 8),
+        (224, 3328, 640, 7, 8),
+        (127, 3328, 640, 6, 1),
+    ],
+)
+def test_dense_expert_long_prefill_window(
+    experts, hidden, intermediate, top_k, gate_tiles
+):
+    config = recommended_prefill_config(
+        rows=32769,
+        hidden=hidden,
+        intermediate=intermediate,
+        experts=experts,
+        top_k=top_k,
+        folded_weights=True,
+        whole_k_gate_available=True,
+        whole_k_down_available=True,
+    )
+    assert config.gate_up_row_tiles == gate_tiles
+    assert config.down_pipeline.scale_only_exact_down == (gate_tiles > 1)
+
+
+def test_long_short_k_prefill_requires_projection_proofs():
+    live_limit = (2**31 - 1) // (2 * 2112 * 4)
+    for rows in (16385, 32769, 65535, 65536, live_limit, live_limit + 1):
+        for proof in (False, True):
+            config = recommended_prefill_config(
+                rows=rows,
+                hidden=2112,
+                intermediate=448,
+                experts=64,
+                top_k=4,
+                folded_weights=True,
+                whole_k_gate_available=proof,
+                whole_k_down_available=proof,
+            )
+            enabled = proof and rows <= live_limit
+            assert config.gate_up_pipeline.guarded_gate == enabled
+            assert config.down_pipeline.scale_only_exact_down == enabled
+
+
+@pytest.mark.parametrize(
+    ("experts", "hidden", "intermediate", "top_k", "first", "last", "groups"),
+    [
+        (32, 2688, 320, 3, 2048, 32768, 3),
+        (48, 2560, 448, 4, 4096, 16384, 4),
+        (56, 3072, 576, 5, 4096, 16384, 4),
+    ],
+)
+def test_small_expert_exact_down_requires_folded_weights_and_measured_length(
+    experts, hidden, intermediate, top_k, first, last, groups
+):
+    for rows in (first - 1, first, last, last + 1):
+        for folded, proof in ((True, True), (True, False), (False, True)):
+            config = recommended_prefill_config(
+                rows=rows,
+                hidden=hidden,
+                intermediate=intermediate,
+                experts=experts,
+                top_k=top_k,
+                folded_weights=folded,
+                whole_k_gate_available=True,
+                whole_k_down_available=proof,
+            )
+            exact = folded and proof and first <= rows <= last
+            assert config.down_pipeline.scale_only_exact_down == exact
+            if exact:
+                assert (config.down_tile_m, config.down_tile_n) == (64, 128)
+                assert config.down_group_tiles == groups
+
+
 def _mxfp4_weights(E, rows, cols, gen):
     w = torch.randint(0, 256, (E, rows, cols // 2), dtype=torch.uint8, generator=gen)
     s = torch.randint(120, 124, (E, rows, cols // 32), dtype=torch.uint8, generator=gen)
     return w.cuda(), s.cuda()
+
+
+@rdna4_only
+def test_mixed_bf8_gate_requires_prepared_scale_flags():
+    from vllm.model_executor.layers.fused_moe.experts import (
+        rdna4_mxfp4_w4a4_moe_config as policy,
+    )
+    from vllm.model_executor.layers.fused_moe.experts import (
+        rdna4_mxfp4_w4a4_moe_flydsl as flydsl,
+    )
+
+    scales = torch.full((2, 32, 12), 118, dtype=torch.uint8)
+    scales[0, 0, 0] = 113
+    scales[0, 0, 4] = 122
+    scales[1, 0, 8] = 121
+    flags = flydsl.bf8_gate_chunk_flags(scales)
+    torch.testing.assert_close(
+        flags, torch.tensor([[0, 0, 1], [1, 1, 1]], dtype=torch.int32)
+    )
+    scales[0, 0, 8] = 122
+    assert flydsl.bf8_gate_chunk_flags(scales) is None
+
+    shape = dict(rows=8192, hidden=3072, intermediate=640, experts=64, top_k=6)
+    default = policy.recommended_prefill_config(**shape, folded_weights=False)
+    prepared = policy.recommended_prefill_config(
+        **shape,
+        folded_weights=False,
+        mixed_gate_weights=True,
+        silu_lookup_available=True,
+    )
+    assert not default.gate_up_pipeline.bf8_weight_chunks
+    assert prepared.gate_up_pipeline.bf8_weight_chunks
+    assert prepared.gate_up_pipeline.silu_lookup
 
 
 def _make_kernel(experts_cls, w4a4, E, s13, s2, top_k):
@@ -324,6 +749,121 @@ def test_rdna4_mxfp4_prefill_in_cuda_graph_with_padding_rows(E, H, inter, monkey
 E2M1 = [0, 0.5, 1, 1.5, 2, 3, 4, 6, -0.0, -0.5, -1, -1.5, -2, -3, -4, -6]
 
 
+@rdna4_only
+@pytest.mark.parametrize("whole_k", [False, True])
+@torch.inference_mode()
+def test_transient_gate_expansion_reuses_workspace_during_graph_replay(whole_k):
+    from dataclasses import replace
+
+    from vllm.model_executor.layers.fused_moe.experts import (
+        rdna4_mxfp4_w4a4_moe_config as prefill_config,
+    )
+    from vllm.model_executor.layers.fused_moe.experts import (
+        rdna4_mxfp4_w4a4_moe_flydsl as fly,
+    )
+
+    M, E, H, inter, top_k = 257, 8, 512, 128, 4
+    x, topk_w, topk_ids, w13, s13, w2, s2, _ = _inputs(
+        M, E, H, inter, top_k, "topk", 31
+    )
+    references = fly.w_fold_ref(s13), fly.w_fold_ref(s2)
+    norm_limit = fly.whole_k_activation_limit(s13) if whole_k else None
+    config = prefill_config.PrefillConfig(
+        waves=2,
+        lds_layout="swizzled",
+        gate_up_pipeline=GemmPipeline(transpose_output=True),
+    )
+    expanded = replace(
+        config,
+        gate_up_pipeline=replace(
+            config.gate_up_pipeline,
+            weight_path="expanded_registers",
+            whole_k_chain=whole_k,
+        ),
+        gate_weight_cache_experts=E,
+    )
+    nbytes = fly.workspace_bytes(M, top_k, H, inter, config=expanded)
+    workspace = torch.empty(nbytes, dtype=torch.uint8, device=x.device)
+    expected, actual = torch.empty_like(x), torch.empty_like(x)
+
+    def run(schedule, output):
+        fly.mxfp4_moe(
+            x, w13, s13, w2, s2, topk_w, topk_ids, output, workspace,
+            *references, config=schedule, gate_whole_k_norm_limit=norm_limit,
+        )  # fmt: skip
+
+    run(config, expected)
+    run(expanded, actual)
+    torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        run(expanded, actual)
+    for seed in (33, 34):
+        next_inputs = _inputs(M, E, H, inter, top_k, "topk", seed)
+        for target, source in zip((x, topk_w, topk_ids), next_inputs[:3]):
+            target.copy_(source)
+        if whole_k and seed == 33:
+            x[0, 64:96] *= 2.0**30
+            x[0, 128:160] *= 2.0**-25
+        run(config, expected)
+        graph.replay()
+        torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+
+
+@rdna4_only
+@pytest.mark.parametrize("force_down_fallback", [False, True])
+@torch.inference_mode()
+def test_wave_down_reduction_counts_routes_from_both_row_waves(force_down_fallback):
+    from dataclasses import replace
+
+    from vllm.model_executor.layers.fused_moe.experts import (
+        rdna4_mxfp4_w4a4_moe_config as prefill_config,
+    )
+    from vllm.model_executor.layers.fused_moe.experts import (
+        rdna4_mxfp4_w4a4_moe_flydsl as fly,
+    )
+
+    M, E, H, inter, top_k = 257, 8, 448, 192, 3
+    x, topk_w, topk_ids, w13, s13, w2, s2, _ = _inputs(
+        M, E, H, inter, top_k, "topk", 71
+    )
+    references = fly.w_fold_ref(s13), fly.w_fold_ref(s2)
+    norm_limit = 1 if force_down_fallback else fly.whole_k_activation_limit(s2)
+    wave_config = prefill_config.PrefillConfig(
+        waves=2,
+        down_waves=2,
+        down_wave_columns=32,
+        down_row_tiles=2,
+        down_group_tiles=4,
+        wave_down_reduce=True,
+        group_major_down_slots=True,
+        down_pipeline=GemmPipeline(
+            transpose_output=True,
+            weight_path="decoded_lds",
+            scale_only_exact_down=True,
+            cooperative_down_weight_columns=8,
+        ),
+    )
+    nbytes = fly.workspace_bytes(M, top_k, H, inter, config=wave_config)
+    workspace = torch.empty(nbytes, dtype=torch.uint8, device=x.device)
+
+    def run(config):
+        output = torch.full_like(x, float("nan"))
+        fly.mxfp4_moe(
+            x, w13, s13, w2, s2, topk_w, topk_ids, output, workspace,
+            *references, config=config, down_whole_k_norm_limit=norm_limit,
+        )  # fmt: skip
+        return output
+
+    expected = run(replace(wave_config, wave_down_reduce=False))
+    actual = run(wave_config)
+    assert torch.isfinite(expected).all()
+    assert torch.isfinite(actual).all()
+    torch.testing.assert_close(
+        actual.view(torch.int16), expected.view(torch.int16), atol=0, rtol=0
+    )
+
+
 def _dequant(w, s):
     lut = torch.tensor(E2M1, device=w.device, dtype=torch.float64)
     v = torch.stack([lut[(w & 0xF).long()], lut[(w >> 4).long()]], -1).flatten(-2)
@@ -361,7 +901,7 @@ def _block_order_gemm(a, w, rows_tok, topk_ids, rot=0, chained=None):
     return out
 
 
-def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, bm):
+def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, config):
     """[numel, N, K/128] (bool): the 128-element K chunks gate_up adds as one
     chain. A workgroup chains a chunk when its rows' block exponents there
     (largest at least 7) span at most 9 together with its wave's 64 W columns
@@ -371,12 +911,14 @@ def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, bm):
     )
 
     E, N, _ = w_scale.shape
+    aligned_rows = config.route_block_size
+    bm = config.tile_m // config.gate_up_row_tiles
     sorted_ids, expert_ids, _ = moe_align_block_size(
-        topk_ids, bm, E, pad_sorted_ids=True
+        topk_ids, aligned_rows, E, pad_sorted_ids=True
     )
     a4 = a_scale.to(torch.int32).view(a_scale.size(0), -1, 4)
     span = torch.where(a4.amax(-1) >= 7, a4.amax(-1) - a4.amin(-1), 99)
-    sid = sorted_ids[: expert_ids.numel() * bm].view(-1, bm).long()
+    sid = sorted_ids[: expert_ids.numel() * aligned_rows].view(-1, bm).long()
     blk_span = span[torch.where(sid < numel, sid // top_k, 0)].amax(1)
     w4 = w_scale.to(torch.int32).view(E, N, -1, 4)
     wspan = w4.amax(-1) - w4.amin(-1)
@@ -387,7 +929,7 @@ def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, bm):
     pos = torch.empty(numel, dtype=torch.long, device=sid.device)
     pos[flat[ok]] = torch.arange(flat.numel(), device=sid.device)[ok]
     blk = pos // bm
-    e = expert_ids.long()[blk]
+    e = expert_ids.long()[blk // (aligned_rows // bm)]
     return (blk_span[blk][:, None, :] + wgrp[e][:, grp, :]) <= 9
 
 
@@ -416,6 +958,19 @@ def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, bm):
             (2880, 704),
             {"lds_layout": "swizzled", "waves": 2, "down_wave_columns": 32},
             id="k64-gate-and-down",
+        ),
+        pytest.param(
+            (2880, 704),
+            {
+                "lds_layout": "swizzled",
+                "waves": 2,
+                "down_wave_columns": 32,
+                "gate_up_pipeline": GemmPipeline(transpose_output=True),
+                "down_pipeline": GemmPipeline(transpose_output=True),
+                "group_major_down_slots": True,
+                "wave_down_reduce": True,
+            },
+            id="transposed-k64-gate-and-down",
         ),
         pytest.param(
             (1920, 384),
@@ -492,6 +1047,48 @@ def _gate_up_chained(a_scale, w_scale, topk_ids, numel, top_k, bm):
             },
             id="resident-k128-packed-slots-eight-groups",
         ),
+        pytest.param(
+            (2048, 128),
+            {
+                "lds_layout": "swizzled",
+                "waves": 2,
+                "down_waves": 4,
+                "down_wave_columns": 32,
+                "max_down_groups": 8,
+                "wave_down_reduce": True,
+                "pack_down_slots": True,
+            },
+            id="shared-routing-with-smaller-gate-tiles",
+        ),
+        pytest.param(
+            (2048, 256),
+            {
+                "lds_layout": "swizzled",
+                "preexpand_gate_activations": True,
+                "gate_up_pipeline": GemmPipeline(
+                    prefetch_next_chunk=False,
+                    weight_path="paired_registers",
+                    chain_panel_group=2,
+                ),
+            },
+            id="paired-weight-blocks",
+        ),
+        pytest.param(
+            (2048, 128),
+            {
+                "lds_layout": "swizzled",
+                "waves": 2,
+                "down_waves": 4,
+                "gate_up_row_tiles": 4,
+                "down_wave_columns": 32,
+                "max_down_groups": 8,
+                "wave_down_reduce": True,
+                "pack_down_slots": True,
+                "preexpand_gate_activations": True,
+                "gate_up_pipeline": GemmPipeline(weight_path="decoded_lds"),
+            },
+            id="decoded-shared-weight-tiles",
+        ),
     ],
 )
 @pytest.mark.parametrize("w_span", [3, 11, 12])
@@ -563,7 +1160,7 @@ def test_rdna4_mxfp4_prefill_matches_block_order_model(spread, w_span, shape, sc
             topk_ids,
             M * top_k,
             top_k,
-            config.tile_m,
+            config,
         )
         assert chained.any() == (w_span == 3)
     gate_up = _block_order_gemm(

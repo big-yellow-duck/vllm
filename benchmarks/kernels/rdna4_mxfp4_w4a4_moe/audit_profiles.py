@@ -55,6 +55,20 @@ def verify(workloads_file, counters_file, report):
         checks = result["cases"][rows] = {}
         result["configs"][rows] = workload["config"]
         phases = ("quant", "gate_up", "down")
+        gate_pipeline = workload["config"]["gate_up_pipeline"]
+        if gate_pipeline.get("whole_k_chain") or gate_pipeline.get(
+            "normalized_bf8_blocks"
+        ):
+            phases += ("whole_k_tiles", "gate_up_fallback")
+        if workload["config"].get("gate_weight_cache_experts"):
+            phases += ("expand_gate",)
+        has_tail = bool(workload.get("down_tail_tiles"))
+        if workload["config"]["down_pipeline"].get("scale_only_exact_down"):
+            phases += ("down_prepare", "down_fallback")
+            if has_tail:
+                phases += ("down_fallback_tail",)
+        if has_tail:
+            phases += ("down_tail",)
         if not workload["config"]["fuse_down_reduce"]:
             phases += ("sum",)
         for phase in phases:

@@ -12,6 +12,7 @@ import sys
 import tarfile
 from dataclasses import asdict, dataclass, replace
 from functools import partial
+from inspect import signature
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -178,6 +179,13 @@ def recommendation(
     rows, case, refs, *, geometry_only=False, pipeline_only=False, previous=None
 ):
     e, h, inter, k = case.shape
+    available = {
+        "mixed_gate_weights": case.wide_scales,
+        "silu_lookup_available": True,
+        "whole_k_gate_available": True,
+        "whole_k_down_available": True,
+        "normalized_bf8_weights": case.wide_scales,
+    }
     if previous is not None:
         select = previous
     elif geometry_only:
@@ -186,6 +194,8 @@ def recommendation(
         select = prefill_config.pipeline_prefill_config
     else:
         select = prefill_config.recommended_prefill_config
+    parameters = signature(select).parameters
+    metadata = {name: value for name, value in available.items() if name in parameters}
     return select(
         rows=rows,
         hidden=h,
@@ -193,6 +203,7 @@ def recommendation(
         experts=e,
         top_k=k,
         folded_weights=all(ref is not None for pair in refs for ref in pair),
+        **metadata,
     )
 
 
@@ -299,6 +310,22 @@ def prepare_layer(layer, config):
     return w13, s13, w2, s2
 
 
+def prepare_layer_metadata(layer, config):
+    w13, s13, _, s2 = layer
+    metadata = {}
+    if getattr(config.gate_up_pipeline, "silu_lookup", False):
+        metadata["gate_silu_table"] = candidate.silu_lookup_table(w13.device)
+    if getattr(config.gate_up_pipeline, "bf8_weight_chunks", False):
+        metadata["gate_bf8_chunks"] = candidate.bf8_gate_chunk_flags(s13)
+    if getattr(config.gate_up_pipeline, "whole_k_chain", False):
+        metadata["gate_whole_k_norm_limit"] = candidate.whole_k_activation_limit(s13)
+    if getattr(config.gate_up_pipeline, "normalized_bf8_blocks", False):
+        metadata["gate_bf8_fold_refs"] = candidate.bf8_fold_gate_references(s13)
+    if getattr(config.down_pipeline, "scale_only_exact_down", False):
+        metadata["down_whole_k_norm_limit"] = candidate.whole_k_activation_limit(s2)
+    return metadata
+
+
 def audited_at(audit, case, schedule, rows, config):
     if audit is None:
         return True
@@ -387,6 +414,7 @@ def measure(rows, case, layers, refs, configs, args, gen, previous):
             refs,
             outputs,
             workspace,
+            metadata=[prepare_layer_metadata(layer, config) for layer in layers],
         )
         for name, (module, config) in implementations.items()
     }
@@ -419,6 +447,7 @@ def measure(rows, case, layers, refs, configs, args, gen, previous):
     return {
         "rows": rows,
         "reference": reference,
+        "reference_config": asdict(implementations[reference][1]),
         "recommended": next(
             (name for name, config in configs.items() if config == selected), None
         ),
