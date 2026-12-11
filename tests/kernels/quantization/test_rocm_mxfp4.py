@@ -22,7 +22,7 @@ import torch
 from tests.kernels.utils import _assert_accurate, _assert_deterministic
 from tests.quantization.reference_mxfp4 import dq_mxfp4_torch, qdq_mxfp4_torch
 from vllm.platforms import current_platform
-from vllm.platforms.rocm import on_gfx950
+from vllm.platforms.rocm import on_gfx950, on_gfx1151
 
 pytestmark = pytest.mark.skipif(
     not current_platform.is_rocm(), reason="ROCm-specific tests"
@@ -182,6 +182,78 @@ def test_rocm_aiter_fp4_enablement_follows_env_and_arch(
 
         assert rocm_aiter_ops.is_asm_fp4_gemm_supported() is expected_asm_gemm
         assert rocm_aiter_ops.is_fp4bmm_enabled() is expected_fp4bmm
+
+
+@pytest.mark.skipif(not on_gfx1151(), reason="requires gfx1151")
+@pytest.mark.parametrize(
+    ("use_aiter", "linear"), [(False, True), (True, False), (True, True)]
+)
+def test_gfx1151_mxfp4_selects_enabled_linear_backend(monkeypatch, use_aiter, linear):
+    from vllm._aiter_ops import rocm_aiter_ops
+    from vllm.model_executor.kernels.linear import (
+        AiterW4A16MxFp4LinearKernel,
+        EmulationMxfp4LinearKernel,
+        init_mxfp4_linear_kernel,
+    )
+    from vllm.model_executor.layers.quantization.utils.quant_utils import kMxfp4Dynamic
+
+    pytest.importorskip("quark")
+    if not rocm_aiter_ops.is_mxfp4_w4a16_available():
+        pytest.skip("requires AITER FlyDSL MXFP4 W4A16")
+    with monkeypatch.context() as mp:
+        mp.setenv("VLLM_ROCM_USE_AITER", str(int(use_aiter)))
+        mp.setenv("VLLM_ROCM_USE_AITER_LINEAR", str(int(linear)))
+        _reload_envs()
+        rocm_aiter_ops.refresh_env_variables()
+        kernel = init_mxfp4_linear_kernel(activation_quant_key=kMxfp4Dynamic)
+        expected = (
+            AiterW4A16MxFp4LinearKernel
+            if use_aiter and linear
+            else EmulationMxfp4LinearKernel
+        )
+        assert isinstance(kernel, expected)
+
+
+@pytest.mark.skipif(not on_gfx1151(), reason="requires gfx1151")
+@pytest.mark.parametrize("quantize_input", [False, True])
+@torch.inference_mode()
+def test_gfx1151_mxfp4_prepared_linear_matches_reference(quantize_input):
+    from vllm._aiter_ops import rocm_aiter_ops
+    from vllm.config import VllmConfig, set_current_vllm_config
+    from vllm.config.kernel import KernelConfig
+    from vllm.model_executor.kernels.linear import (
+        AiterW4A16MxFp4LinearKernel,
+        init_mxfp4_linear_kernel,
+    )
+    from vllm.model_executor.layers.quantization.utils.quant_utils import kMxfp4Dynamic
+
+    if not rocm_aiter_ops.is_mxfp4_w4a16_available():
+        pytest.skip("requires AITER FlyDSL MXFP4 W4A16")
+    if quantize_input:
+        pytest.importorskip("quark")
+    torch.manual_seed(114)
+    weight = torch.randint(0, 256, (96, 2560), device="cuda", dtype=torch.uint8)
+    scales = torch.randint(120, 126, (96, 160), device="cuda", dtype=torch.uint8)
+    x = torch.randn(3, 2, 5120, device="cuda", dtype=torch.bfloat16).transpose(0, 1)
+    bias = torch.randn(96, device="cuda", dtype=x.dtype)
+    reference_x = qdq_mxfp4_torch(x.contiguous(), "even") if quantize_input else x
+    reference_w = dq_mxfp4_torch(weight, scales, x.dtype)
+    expected = torch.nn.functional.linear(reference_x, reference_w) + bias
+
+    layer = torch.nn.Module()
+    layer.weight = torch.nn.Parameter(weight, requires_grad=False)
+    layer.weight_scale = torch.nn.Parameter(scales, requires_grad=False)
+    config = VllmConfig(
+        kernel_config=KernelConfig(linear_backend_per_quant={"mxfp4": "aiter"})
+    )
+    with set_current_vllm_config(config):
+        kernel = init_mxfp4_linear_kernel(
+            activation_quant_key=kMxfp4Dynamic if quantize_input else None
+        )
+    assert isinstance(kernel, AiterW4A16MxFp4LinearKernel)
+    kernel.process_weights_after_loading(layer)
+    actual = kernel.apply_weights(layer, x, bias)
+    torch.testing.assert_close(actual, expected, rtol=0.016, atol=0.0625)
 
 
 # Large-shape MXFP4 wrapper tests -----------------------------------------

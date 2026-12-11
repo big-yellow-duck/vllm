@@ -1004,6 +1004,29 @@ def _rocm_aiter_triton_mxfp8_gemm_fake(
     )
 
 
+def _rocm_aiter_mxfp4_w4a16_impl(
+    x: torch.Tensor,
+    packed: torch.Tensor,
+    scales: torch.Tensor,
+    split_nibbles: bool,
+) -> torch.Tensor:
+    from aiter.ops.flydsl import PreparedMXFP4Weight, flydsl_gemm_mxfp4_w4a16
+
+    weight = PreparedMXFP4Weight(
+        packed, scales, scales.shape[1], x.shape[1], split_nibbles=split_nibbles
+    )
+    return flydsl_gemm_mxfp4_w4a16(x, weight)
+
+
+def _rocm_aiter_mxfp4_w4a16_fake(
+    x: torch.Tensor,
+    packed: torch.Tensor,
+    scales: torch.Tensor,
+    split_nibbles: bool,
+) -> torch.Tensor:
+    return x.new_empty((x.shape[0], scales.shape[1]))
+
+
 def _rocm_aiter_mxfp4_gemm_dynamic_quant_impl(
     x: torch.Tensor,
     weight: torch.Tensor,
@@ -2628,11 +2651,7 @@ class rocm_aiter_ops:
 
     @classmethod
     def is_rdna_aiter_enabled(cls) -> bool:
-        """AITER on RDNA: library present, arch is RDNA, and the user enabled
-        aiter. Only aiter's Triton kernels exist on RDNA (no CK build), so this
-        deliberately stays off the gfx9/CK `@if_aiter_supported` umbrella and
-        gates only the Triton paths RDNA uses. The RDNA analog of
-        `is_enabled()`."""
+        """Check the AITER opt-in for RDNA kernels that run without CK."""
         if not current_platform.is_rocm() or not IS_AITER_FOUND:
             return False
         from vllm.platforms.rocm import on_rdna
@@ -2641,7 +2660,7 @@ class rocm_aiter_ops:
 
     @classmethod
     def is_rdna_linear_enabled(cls) -> bool:
-        """RDNA analog of is_linear_enabled() (aiter Triton blockscale)."""
+        """Check whether AITER linear kernels are enabled on RDNA."""
         return cls.is_rdna_aiter_enabled() and cls._LINEAR_ENABLED
 
     @classmethod
@@ -3037,6 +3056,9 @@ class rocm_aiter_ops:
         try:
             import aiter.ops.triton.causal_conv1d_update_single_token  # noqa: F401
             import aiter.ops.triton.gated_delta_net  # noqa: F401
+
+            # The optional fused quant module reads aiter.dtypes at import time.
+            from aiter import dtypes  # noqa: F401
             from aiter.ops.triton.quant import (  # noqa: F401
                 fused_rms_gated_fp8_group_quant,
             )
@@ -3729,6 +3751,14 @@ class rocm_aiter_ops:
             )
 
             direct_register_custom_op(
+                op_name="rocm_aiter_mxfp4_w4a16",
+                op_func=_rocm_aiter_mxfp4_w4a16_impl,
+                mutates_args=[],
+                fake_impl=_rocm_aiter_mxfp4_w4a16_fake,
+                dispatch_key=current_platform.dispatch_key,
+            )
+
+            direct_register_custom_op(
                 op_name="rocm_aiter_mxfp4_gemm_dynamic_quant",
                 op_func=_rocm_aiter_mxfp4_gemm_dynamic_quant_impl,
                 mutates_args=[],
@@ -4086,6 +4116,25 @@ class rocm_aiter_ops:
         return torch.ops.vllm.rocm_aiter_triton_mxfp8_gemm(
             x_q, x_scale, weight, weight_scale, out_dtype
         )
+
+    @staticmethod
+    @functools.cache
+    def is_mxfp4_w4a16_available() -> bool:
+        try:
+            from aiter.ops.flydsl import (  # noqa: F401
+                PreparedMXFP4Weight,
+                flydsl_gemm_mxfp4_w4a16,
+                prepare_gemm_mxfp4_w4a16_weight,
+            )
+        except (ImportError, OSError):
+            return False
+        return hasattr(PreparedMXFP4Weight, "split_nibbles")
+
+    @staticmethod
+    def mxfp4_w4a16(
+        x: torch.Tensor, packed: torch.Tensor, scales: torch.Tensor, split_nibbles: bool
+    ) -> torch.Tensor:
+        return torch.ops.vllm.rocm_aiter_mxfp4_w4a16(x, packed, scales, split_nibbles)
 
     @staticmethod
     def mxfp4_gemm_dynamic_quant(

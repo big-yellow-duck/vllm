@@ -38,26 +38,28 @@ checkpoint's activation format.
 
 ## MXFP4 linear layers on gfx1151
 
-With BF16 model dtype and AITER's FlyDSL MXFP4 W4A16 kernel installed, vLLM
-repacks the weights once at load time and fuses MXFP4 weight dequantization with
-BF16 GEMM. This backend is available through automatic selection or
-`--kernel-config.linear-backend-per-quant '{"mxfp4":"aiter"}'`.
+On gfx1151, install AITER with the [FlyDSL MXFP4 W4A16 kernel](https://github.com/ROCm/aiter/pull/8835)
+and the FlyDSL version pinned by that AITER checkout. AITER builds with `AITER_TRITON_ONLY=1` support this path.
+The kernel repacks weights at load time and fuses weight dequantization with
+BF16 GEMM. Use BF16 model dtype.
 
-An AITER installation built and run with `AITER_TRITON_ONLY=1` can use this
-kernel. Install the FlyDSL version pinned by that AITER checkout separately.
+Set `VLLM_ROCM_USE_AITER=1` to allow automatic selection with the standard
+RDNA linear switch (`VLLM_ROCM_USE_AITER_LINEAR`, enabled by default).
+To request AITER specifically for MXFP4, pass
+`--kernel-config '{"linear_backend_per_quant":{"mxfp4":"aiter"}}'`.
+Automatic selection falls back to emulation when the kernel is unavailable.
 
 For checkpoints with dynamic MXFP4 activations, vLLM still quantizes and
 dequantizes activations before the GEMM. For weight-only inference, set
 `--quantization-config.linear.activation null` to override the checkpoint's
 activation format.
 
-On one 40-CU gfx1151 GPU with `amd/Qwen3.8-27B-Quark-AWQ-MXFP4`, the
-fused backend scored 772/1,319 (58.53%) on five-shot GSM8K, compared with
-875/1,319 (66.34%) for the upstream emulation backend. The evaluator used
-greedy completions and a 256-token limit. Of the fused backend's responses,
-350 ended after one token and contained no parseable integer. The upstream
-backend produced 15 such responses. To select the tested upstream baseline
-on this device, set `VLLM_DISABLED_KERNELS=AiterW4A16MxFp4LinearKernel`.
+On a 40-CU Radeon 8060S, five-shot thinking-enabled GSM8K scored 1,286/1,319
+with AITER and 1,281/1,319 with emulation (131,072 output tokens, 262,144
+context). Raw completions with a 256-token limit scored 772/1,319 and
+875/1,319 respectively. To select the tested baseline, set
+`VLLM_DISABLED_KERNELS=AiterW4A16MxFp4LinearKernel`.
+[Benchmark settings and timings](https://github.com/ROCm/aiter/pull/8835#issuecomment-7609735142).
 
 ## Quantization Process
 

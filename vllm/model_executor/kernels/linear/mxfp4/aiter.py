@@ -15,7 +15,6 @@ from vllm.model_executor.layers.quantization.utils.quant_utils import (
 from vllm.model_executor.utils import replace_parameter
 from vllm.platforms import current_platform
 from vllm.utils.import_utils import has_quark
-from vllm.utils.torch_utils import direct_register_custom_op
 
 from .base import MxFp4LinearKernel, MxFp4LinearLayerConfig
 
@@ -152,36 +151,6 @@ class AiterMxfp4LinearKernel(MxFp4LinearKernel):
         return y
 
 
-def _aiter_mxfp4_w4a16(
-    x: torch.Tensor,
-    packed: torch.Tensor,
-    scales: torch.Tensor,
-    split_nibbles: bool,
-) -> torch.Tensor:
-    from aiter.ops.flydsl import PreparedMXFP4Weight, flydsl_gemm_mxfp4_w4a16
-
-    weight = PreparedMXFP4Weight(
-        packed, scales, scales.shape[1], x.shape[1], split_nibbles=split_nibbles
-    )
-    return flydsl_gemm_mxfp4_w4a16(x, weight)
-
-
-def _aiter_mxfp4_w4a16_fake(
-    x: torch.Tensor,
-    packed: torch.Tensor,
-    scales: torch.Tensor,
-    split_nibbles: bool,
-) -> torch.Tensor:
-    return x.new_empty((x.shape[0], scales.shape[1]))
-
-
-direct_register_custom_op(
-    op_name="aiter_mxfp4_w4a16",
-    op_func=_aiter_mxfp4_w4a16,
-    fake_impl=_aiter_mxfp4_w4a16_fake,
-)
-
-
 class AiterW4A16MxFp4LinearKernel(MxFp4LinearKernel):
     """Fuse MXFP4 weight dequantization with BF16 GEMM on gfx1151."""
 
@@ -192,6 +161,7 @@ class AiterW4A16MxFp4LinearKernel(MxFp4LinearKernel):
         if not current_platform.is_rocm():
             return False, "requires ROCm"
         from vllm.config import get_current_vllm_config_or_none
+        from vllm.model_executor.kernels.linear import _get_linear_backend
         from vllm.platforms.rocm import on_gfx1151
 
         if not on_gfx1151():
@@ -201,13 +171,12 @@ class AiterW4A16MxFp4LinearKernel(MxFp4LinearKernel):
         if model_config is not None and model_config.dtype != torch.bfloat16:
             return False, "requires BF16 model dtype"
 
-        try:
-            from aiter.ops.flydsl import PreparedMXFP4Weight
-        except ImportError as error:
-            return False, f"AITER FlyDSL MXFP4 W4A16 unavailable: {error}"
-
-        if not hasattr(PreparedMXFP4Weight, "split_nibbles"):
-            return False, "requires AITER with split-nibble MXFP4 weights"
+        if not rocm_aiter_ops.is_rdna_linear_enabled() and (
+            _get_linear_backend(quantization="mxfp4") != "aiter"
+        ):
+            return False, "AITER linear is disabled"
+        if not rocm_aiter_ops.is_mxfp4_w4a16_available():
+            return False, "requires AITER FlyDSL with gfx1151 MXFP4 W4A16 support"
         return True, None
 
     @classmethod
@@ -237,7 +206,7 @@ class AiterW4A16MxFp4LinearKernel(MxFp4LinearKernel):
         x_2d = x.reshape(-1, x.shape[-1]).contiguous()
         if self.config.activation_quant_key == kMxfp4Dynamic:
             x_2d = quant_dequant_mxfp4(x_2d)
-        out = torch.ops.vllm.aiter_mxfp4_w4a16(
+        out = rocm_aiter_ops.mxfp4_w4a16(
             x_2d, layer.weight, layer.weight_scale, self.split_nibbles
         )
         if bias is not None:
