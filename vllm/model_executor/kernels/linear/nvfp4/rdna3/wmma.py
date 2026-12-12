@@ -14,6 +14,7 @@ from flydsl._mlir.dialects import gpu, scf
 from vllm.utils.math_utils import cdiv
 
 from .config import NVFP4_GROUP_SIZE, NvFp4GemmConfig
+from .dequant import decode_palette_word
 
 _compiled_wmmas: dict[
     tuple[torch.device, torch.dtype, int, int, int, NvFp4GemmConfig],
@@ -606,32 +607,6 @@ def _rdna3_nvfp4_wmma(
         hi0, hi1 = fx.Uint32(palette[2]), fx.Uint32(palette[3])
         return lo0, lo1, hi0, hi1
 
-    def decode_palette_word(word, lo0, lo1, hi0, hi1, valid_k):
-        ev = word & 0x07070707
-        od = (word >> 4) & 0x07070707
-        even_lo = fx.Uint32(fx.rocdl.perm_b32(lo1, lo0, ev))
-        even_hi = fx.Uint32(fx.rocdl.perm_b32(hi1, hi0, ev)) ^ (
-            (word << 4) & 0x80808080
-        )
-        odd_lo = fx.Uint32(fx.rocdl.perm_b32(lo1, lo0, od))
-        odd_hi = fx.Uint32(fx.rocdl.perm_b32(hi1, hi0, od)) ^ (word & 0x80808080)
-        decoded = fx.make_rmem_tensor(8, element_type)
-        # Low nibbles encode K[0:4], high nibbles encode K[4:8].
-        halves = fx.make_rmem_tensor(4, fx.Uint32)
-        for index in fx.range_constexpr(2):
-            interleave = fx.Uint32(0x05010400 + 0x02020202 * index)
-            first = fx.Uint32(
-                fx.rocdl.perm_b32(fx.Uint32(even_hi), even_lo, interleave)
-            )
-            second = fx.Uint32(fx.rocdl.perm_b32(fx.Uint32(odd_hi), odd_lo, interleave))
-            if fx.const_expr(HAS_K_TAIL or HAS_EMPTY_K_STAGES):
-                first = valid_k.select(first, fx.Uint32(0))
-                second = valid_k.select(second, fx.Uint32(0))
-            halves[index] = first
-            halves[index + 2] = second
-        decoded.store(halves.load().bitcast(element_type))
-        return decoded
-
     def publish_tiled_stage(tile_k):
         for load in fx.range_constexpr(LOADS_PER_THREAD):
             first_group = (
@@ -647,7 +622,7 @@ def _rdna3_nvfp4_wmma(
                     group_id = first_group + group
                     slot = load * groups_per_load + group
                     lo0, lo1, hi0, hi1 = load_palette_row(repacked_scales[slot])
-                    valid_k = True
+                    valid_k = None
                     if fx.const_expr(HAS_K_TAIL or HAS_EMPTY_K_STAGES):
                         k_group = (
                             tile_k * REPACKED_K_GROUPS + group_id % REPACKED_K_GROUPS
@@ -656,7 +631,9 @@ def _rdna3_nvfp4_wmma(
                     # The scale row supplies both eight-weight words of this group.
                     for word_slot in fx.range_constexpr(2):
                         word = fx.Uint32(repacked_words[2 * slot + word_slot])
-                        decoded = decode_palette_word(word, lo0, lo1, hi0, hi1, valid_k)
+                        decoded = decode_palette_word(
+                            word, lo0, lo1, hi0, hi1, element_type, valid_k
+                        )
                         destination = fx.make_view(
                             fx.get_iter(b_group_staging_view)
                             + fx.get_scalar(
@@ -682,10 +659,12 @@ def _rdna3_nvfp4_wmma(
                     word = fx.Uint32(
                         b_register_codes[column_slot * (STAGE_K // 8) + chunk]
                     )
-                    valid_k = True
+                    valid_k = None
                     if fx.const_expr(HAS_K_TAIL or HAS_EMPTY_K_STAGES):
                         valid_k = tile_k * STAGE_K + chunk * 8 < k
-                    decoded = decode_palette_word(word, lo0, lo1, hi0, hi1, valid_k)
+                    decoded = decode_palette_word(
+                        word, lo0, lo1, hi0, hi1, element_type, valid_k
+                    )
                     for value_id in fx.range_constexpr(8):
                         local_k = chunk * 8 + value_id
                         b_compute_fragment[

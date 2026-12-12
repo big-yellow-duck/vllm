@@ -76,7 +76,7 @@ def select_decoded_matmul_config(
         and 4 * num_cu <= n <= 7 * num_cu
         and n % 16 == 0
         and 4608 <= k <= 5632
-        and k % 512 == 0
+        and k % (256 if m <= 8192 else 512) == 0
     ):
         return 2048, False
     if (
@@ -84,14 +84,16 @@ def select_decoded_matmul_config(
         and m % 1024 == 0
         and 24 * num_cu <= n <= 32 * num_cu
         and n % 64 == 0
-        and 6144 <= k <= 8192
-        and k % 512 == 0
         and (n > 26 * num_cu or k == 7168)
+        and 6144 <= k <= 10240
+        and k % (512 if k <= 8192 else 1024) == 0
     ):
         if n == 32 * num_cu:
             return (512, True) if k == 7168 else (0, False)
         if m >= 6144 and 6656 <= k <= 7680:
             return 512, True
+        if m >= 6144 and k == 8192:
+            return 768, False
         return 1024, False
     return 0, False
 
@@ -392,12 +394,16 @@ def _select_narrow_prefill(
     if (
         384 <= m <= 768
         and m % 32 == 0
-        and 4 * num_cu <= n <= 7 * num_cu
+        and 4 * num_cu <= n <= 8 * num_cu
         and n % 16 == 0
-        and 4608 <= k <= 5632
+        and 4608 <= k <= 5888
         and k % 256 == 0
-        and (n <= 6 * num_cu or k == 4608)
-        and (m != 640 or n % 32 != 0 or k <= 5120)
+        and (
+            m >= 512 or k <= 5632 and (n <= 6 * num_cu or n <= 7 * num_cu and k == 4608)
+        )
+        and not (
+            6 * num_cu < n <= 7 * num_cu and m <= 640 and m % 64 == 0 and k >= 5120
+        )
     ):
         return NvFp4GemmConfig(
             group_tile_m=32,
@@ -555,9 +561,6 @@ def _select_gemm_config(
     if m >= 512 and n <= 8 * num_cu and k >= 2048:
         # Narrow GEMMs cannot reuse much A across columns. At long M,
         # avoiding repeated decode and the split-K reduction pays off.
-        return None
-    if m >= 4096 and 192 * num_cu <= n <= 512 * num_cu and k == 2048:
-        # Enough activation rows to amortize the decode on short projections.
         return None
 
     if (
@@ -804,12 +807,15 @@ def _select_gemm_config(
             return NvFp4RowSplitConfig(split_row, bulk, tail)
 
     if m >= 1536 and 192 * num_cu <= n <= 512 * num_cu and k == 2048:
+        paired = bf16_aligned and m % 64 == 0 and n % 64 == 0
+        if m >= 4096 and (not paired or n < 224 * num_cu or m > 8192):
+            return None
         # A smaller tile keeps more workgroups resident when K reuse is short.
         return NvFp4GemmConfig(
             group_tile_m=64,
             waves_per_group_m=2,
             traversal_group_m=4,
-            paired_weight_loads=bf16_aligned and m % 64 == 0 and n % 64 == 0,
+            paired_weight_loads=paired,
         )
     if m >= 2048 and 224 * num_cu <= n <= 320 * num_cu and k >= 28672:
         if bf16_aligned and m % 256 == 0 and m <= 3072 and n % 64 == 0 and k % 256 == 0:

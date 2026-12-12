@@ -88,9 +88,10 @@ Small BF16 batches can use fused weight decode and BF16 pair dots. The switch
 to wave32 WMMA depends on the token count, projection width, and K alignment.
 Some narrow WMMA schedules reduce K slices within a workgroup or share the
 decode table in LDS. Selected BF16 prefill schedules load two adjacent K16
-weight groups and their scales together. Long prefill on narrow projections
-can decode the weights once per call and reuse them across chunked or batched
-GEMMs.
+weight groups and their scales together. For selected long prefills, a separate FlyDSL
+kernel reads the same repacked weights and lookup table to produce a temporary
+BF16 or FP16 matrix once per call. The backend can reuse that matrix across
+chunked or batched GEMMs.
 
 Both activation schemes compute with 16-bit activations.
 

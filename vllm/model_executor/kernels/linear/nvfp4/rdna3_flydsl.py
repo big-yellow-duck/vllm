@@ -112,13 +112,13 @@ def _rdna3_nvfp4_gemm(
     m, k = x.shape
     if m == 0:
         return x.new_empty((m, out_features))
-    bf16_aligned = x.dtype == torch.bfloat16 and x.storage_offset() % 8 == 0
+    aligned = x.storage_offset() % 8 == 0
     config = select_config(
         m,
         out_features,
         k,
         num_cu,
-        bf16_aligned=bf16_aligned,
+        bf16_aligned=aligned and x.dtype == torch.bfloat16,
     )
     table = tables[0 if x.dtype == torch.bfloat16 else 1]
     with torch.accelerator.device_index(x.device.index):
@@ -127,7 +127,7 @@ def _rdna3_nvfp4_gemm(
 
             chunk_rows, batched = (
                 select_decoded_matmul_config(m, out_features, k, num_cu)
-                if bf16_aligned
+                if aligned
                 else (0, False)
             )
             return matmul_decoded(
