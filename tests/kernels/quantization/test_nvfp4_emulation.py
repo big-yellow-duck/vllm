@@ -1022,6 +1022,9 @@ def test_nvfp4_dense_emulation(
             "compressed-tensors", True, torch.bfloat16, 96, 5120, 1, id="dot-w4a16"
         ),
         pytest.param(
+            "compressed-tensors", True, torch.bfloat16, 91, 4160, 1, id="dot-n-k-tail"
+        ),
+        pytest.param(
             "compressed-tensors", False, torch.bfloat16, 96, 5120, 1, id="dot-w4a4"
         ),
         pytest.param(
@@ -1204,6 +1207,7 @@ def test_rdna_nvfp4_linear_replays_checkpoint_semantics(
             padded_row[:, :k],
             padded_row[:, 1 : k + 1],
             padded_row[:, 2 : k + 2],
+            padded_row[:, 4 : k + 4],
         )
     empty = activations[0][:0]
     torch.testing.assert_close(

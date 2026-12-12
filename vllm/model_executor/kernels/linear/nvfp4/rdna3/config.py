@@ -10,15 +10,6 @@ NVFP4_GROUP_SIZE = 16
 
 
 @dataclass(frozen=True)
-class NvFp4GemvConfig:
-    columns: int
-    k_tiles: int
-    warps: int
-    independent_accumulators: bool = False
-    stages: int = 1
-
-
-@dataclass(frozen=True)
 class NvFp4GemmConfig:
     group_tile_m: int = 16
     group_tile_n: int = 64
@@ -35,8 +26,6 @@ class NvFp4GemmConfig:
     left_in_registers: bool = True
     right_in_registers: bool = False
     b_lds_mode: str = "padding"
-    gemv_columns: int = 0
-    vector_gemv: NvFp4GemvConfig | None = None
     lanes_per_column: int = 0
     workgroup_split_k: int = 1
     palette_in_lds: bool = False
@@ -105,35 +94,6 @@ def select_decoded_matmul_config(
             return 512, True
         return 1024, False
     return 0, False
-
-
-def _select_vector_gemv(n: int, k: int, num_cu: int) -> NvFp4GemvConfig | None:
-    if k % 128:
-        return None
-    if 5 * num_cu <= n <= 7 * num_cu and n % 16 == 0 and 3840 <= k <= 4096:
-        # Use one workgroup per column to fill the GPU for a small output.
-        return NvFp4GemvConfig(1, 64, 2)
-    if n % 64 or n <= 32 * num_cu:
-        return None
-    if (128 * num_cu <= n <= 448 * num_cu and 12288 <= k <= 32768) or (
-        1472 * num_cu <= n <= 2816 * num_cu and 4096 <= k <= 8192
-    ):
-        # Read full 64-column panels when there is enough work per panel.
-        return NvFp4GemvConfig(64, 4, 4, stages=3)
-    if 64 * num_cu <= n < 128 * num_cu and 4096 <= k <= 8192:
-        return NvFp4GemvConfig(8, 8, 1, independent_accumulators=True, stages=2)
-    if 224 * num_cu <= n <= 320 * num_cu and 2048 <= k <= 3072:
-        if k == 2048 and n <= 256 * num_cu:
-            return NvFp4GemvConfig(8, 16, 4, independent_accumulators=True)
-        return NvFp4GemvConfig(16, 4, 1, stages=3)
-    if (
-        (n < 64 * num_cu and 6144 <= k <= 8192)
-        or (128 * num_cu <= n < 1472 * num_cu and 3584 <= k <= 8192)
-        or (768 * num_cu <= n <= 896 * num_cu and 2816 <= k <= 3328)
-    ):
-        # More K tiles per workgroup reduce loop overhead for mid-sized panels.
-        return NvFp4GemvConfig(8, 16, 4, independent_accumulators=True, stages=3)
-    return None
 
 
 @lru_cache(maxsize=512)
@@ -228,10 +188,6 @@ def select_config(
         and k % 256 == 0
     ):
         return replace(config, palette_in_lds=True)
-    if m == 1 and isinstance(config, NvFp4GemmConfig) and not config.gemv_columns:
-        vector_gemv = _select_vector_gemv(n, k, num_cu)
-        if vector_gemv is not None:
-            return replace(config, vector_gemv=vector_gemv)
     return config
 
 
@@ -248,7 +204,9 @@ def _select_small_m_config(
         and (k % 512 == 0 or 4 * num_cu < n <= 7 * num_cu)
     )
     max_crossover_rows = 64 if split_k_in_workgroup else 32 if short_projection else 16
-    if m > max_crossover_rows or n % 16 or k % 128 or k < 2048:
+    if m > max_crossover_rows or k < 2048 or k % 64:
+        return None
+    if m > 1 and (n % 16 or k % 128):
         return None
 
     small_grid_deep_k = 128 * num_cu <= n < 192 * num_cu and k > 8192
@@ -615,7 +573,6 @@ def _select_gemm_config(
             group_tile_n=16,
             stage_k=128,
             waves_per_group_n=1,
-            gemv_columns=8 if n <= 32 * num_cu and 6144 <= k <= 8192 else 0,
         )
         return _split_k(config, m, n, k, 8 * num_cu, 16)
 
@@ -628,14 +585,6 @@ def _select_gemm_config(
             waves_per_group_n=1,
             right_in_registers=True,
             b_lds_mode="baseline",
-            gemv_columns=(
-                2
-                if m == 1
-                and 3 * num_cu <= n <= 6 * num_cu
-                and 4096 <= k <= 6144
-                and k % 64 == 0
-                else 0
-            ),
         )
         return _split_k(config, m, n, k, 8 * num_cu, 16)
 
@@ -725,14 +674,6 @@ def _select_gemm_config(
                 group_tile_n=32,
                 stage_k=128,
                 waves_per_group_n=2 if m == 1 and n <= 352 * num_cu else 1,
-                gemv_columns=(
-                    16
-                    if m == 1
-                    and 768 * num_cu <= n <= 832 * num_cu
-                    and 5120 <= k <= 6144
-                    and k % 1024 == 0
-                    else 0
-                ),
             )
         if k > 8192 and n >= 64 * num_cu:
             return _split_k(
@@ -858,7 +799,7 @@ def _select_gemm_config(
         # 128- or 256-row tile to the deep-K prefill GEMM.
         split_row = m - tail_rows
         bulk = select_config(split_row, n, k, num_cu)
-        tail = select_config(tail_rows, n, k, num_cu)
+        tail = select_config(tail_rows, n, k, num_cu, bf16_aligned=bf16_aligned)
         if isinstance(bulk, NvFp4GemmConfig) and isinstance(tail, NvFp4GemmConfig):
             return NvFp4RowSplitConfig(split_row, bulk, tail)
 

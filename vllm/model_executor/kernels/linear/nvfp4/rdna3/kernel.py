@@ -1021,17 +1021,6 @@ def gemm(
         gemm(x[:split_row], weight, scales, table, n, config.bulk, out=out[:split_row])
         gemm(x[split_row:], weight, scales, table, n, config.tail, out=out[split_row:])
         return out
-    if (config.vector_gemv or config.gemv_columns) and x.dtype == torch.bfloat16:
-        offset = x.storage_offset()
-        vector_config = config.vector_gemv if offset % 4 == 0 else None
-        if vector_config is not None or (config.gemv_columns and offset % 2 == 0):
-            from .gemv import packed_bf16_gemv
-
-            packed_bf16_gemv(
-                x, weight, scales, table, out, config.gemv_columns, vector_config
-            )
-            return out
-
     if config.lanes_per_column:
         from .dot import packed_bf16_dot
 
