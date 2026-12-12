@@ -1032,6 +1032,12 @@ def gemm(
             )
             return out
 
+    if config.lanes_per_column:
+        from .dot import packed_bf16_dot
+
+        packed_bf16_dot(x, weight, scales, table, out, config)
+        return out
+
     partials, counters = None, None
     if config.split_k > 1:
         # Each op owns its scratch. The clear is captured along with the launch,
@@ -1050,12 +1056,6 @@ def gemm(
         counters = torch.zeros(
             groups * config.group_threads, dtype=torch.int32, device=x.device
         )
-    if config.lanes_per_column:
-        from .dot import packed_bf16_dot
-
-        packed_bf16_dot(x, weight, scales, table, out, config, partials, counters)
-        return out
-
     stream = fx.Stream(torch.cuda.current_stream(x.device))
     key = (x.device, x.dtype, n, k, x.stride(0), config)
     compiled = _compiled_gemms.get(key)

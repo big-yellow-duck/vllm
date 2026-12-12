@@ -127,7 +127,7 @@ def _select_vector_gemv(n: int, k: int, num_cu: int) -> NvFp4GemvConfig | None:
             return NvFp4GemvConfig(8, 16, 4, independent_accumulators=True)
         return NvFp4GemvConfig(16, 4, 1, stages=3)
     if (
-        (n <= 64 * num_cu and 6144 <= k <= 8192)
+        (n < 64 * num_cu and 6144 <= k <= 8192)
         or (128 * num_cu <= n < 1472 * num_cu and 3584 <= k <= 8192)
         or (768 * num_cu <= n <= 896 * num_cu and 2816 <= k <= 3328)
     ):
@@ -201,16 +201,10 @@ def select_config(
                 and k == 8192
             )
         ):
-            # A shorter row tile reduces accumulator pressure in a narrow grid.
             paired_loads = k == 8192 and m <= 10240
-            narrow_k_band = (
-                192 * num_cu <= n <= 208 * num_cu
-                and 12288 <= k <= 16384
-                and k % 512 == 0
-            )
             # At 512 rows the wider tile spills accumulators; one column wave
             # with a two-stage K unroll keeps the same weight reuse at lower cost.
-            short_tile = m == 512 and narrow_k_band
+            short_tile = m == 512
             return NvFp4GemmConfig(
                 group_tile_m=128,
                 group_tile_n=64 if short_tile else 128,
@@ -218,9 +212,9 @@ def select_config(
                 waves_per_group_m=4,
                 waves_per_group_n=1 if short_tile else 2,
                 traversal_group_m=4,
-                k_unroll=2 if short_tile else (4 if m <= 2048 or paired_loads else 2),
+                k_unroll=4 if 512 < m <= 2048 or paired_loads else 2,
                 left_in_registers=short_tile,
-                palette_in_lds=paired_loads and not short_tile,
+                palette_in_lds=paired_loads,
                 paired_weight_loads=paired_loads or short_tile,
             )
     config = _select_gemm_config(m, n, k, num_cu, bf16_aligned=bf16_aligned)
@@ -322,8 +316,8 @@ def _select_small_m_config(
         return _select_crossover_wmma(m, n, k, num_cu)
 
     tile_m = 1 << (m - 1).bit_length()
-    if tiny and m > 4:
-        tile_m = 4
+    if tiny:
+        tile_m = min(tile_m, 4)
     dot = NvFp4GemmConfig(
         group_tile_m=tile_m,
         group_tile_n=8,
@@ -403,10 +397,8 @@ def _select_narrow_prefill(
             first_split_k_row = 3 if n >= 36 * num_cu else 5
         elif n <= 32 * num_cu:
             first_split_k_row = 17
-        elif n <= 48 * num_cu:
-            first_split_k_row = 6
         else:
-            first_split_k_row = 6 if k % 512 else 7
+            first_split_k_row = 6 if n <= 48 * num_cu or k % 512 else 7
         last_split_k_row = 144 if n <= 58 * num_cu else 96
         workgroup_split_k = 4
         if m > 64 and k == 7936 and n % 64 == 0:
