@@ -15,7 +15,13 @@ from vllm.platforms import current_platform
 from vllm.utils.torch_utils import direct_register_custom_op
 
 from .base import NvFp4LinearKernel, NvFp4LinearLayerConfig
-from .rdna3.config import NVFP4_GROUP_SIZE, select_config, select_decoded_matmul_config
+from .rdna3.config import (
+    NVFP4_GROUP_SIZE,
+    NvFp4GemmConfig,
+    NvFp4RowSplitConfig,
+    select_config,
+    select_decoded_matmul_config,
+)
 
 _SUPPORTED_ACTIVATION_DTYPES = (torch.bfloat16, torch.float16)
 
@@ -26,6 +32,73 @@ def _has_flydsl() -> bool:
         return Version(version("flydsl")) >= Version("0.4.1")
     except PackageNotFoundError:
         return False
+
+
+def prepare_nvfp4_weights(weight, scales, multiplier):
+    """Repack K16 scale groups and derive both half-precision decode tables."""
+
+    def tile(rows, width):
+        n, columns = rows.shape
+        if n % 64 or columns % width:
+            rows = torch.nn.functional.pad(rows, (0, (-columns) % width, 0, (-n) % 64))
+        return (
+            rows.reshape(-1, 64, (columns + width - 1) // width, width)
+            .transpose(1, 2)
+            .contiguous()
+        )
+
+    words = weight.reshape(*weight.shape[:-1], -1, 4)
+    b0, b1, b2, b3 = words.unbind(-1)
+    split_nibbles = torch.stack(
+        (
+            (b0 & 15) | (b2 << 4),
+            (b0 >> 4) | (b2 & 240),
+            (b1 & 15) | (b3 << 4),
+            (b1 >> 4) | (b3 & 240),
+        ),
+        dim=-1,
+    ).reshape_as(weight)
+
+    block_scales = torch.arange(256, device=weight.device, dtype=torch.int32)
+    block_scales = block_scales.to(torch.uint8).view(torch.float8_e4m3fn).float()
+    levels = torch.tensor(
+        [0, 0.5, 1, 1.5, 2, 3, 4, 6], device=weight.device, dtype=torch.float32
+    )
+    values = (block_scales * multiplier).reshape(256, 1) * levels
+    tables = (
+        torch.stack(
+            (
+                values.to(torch.bfloat16).view(torch.uint8),
+                values.to(torch.float16).view(torch.uint8),
+            )
+        )
+        .view(2, 256, 8, 2)
+        .transpose(2, 3)
+        .contiguous()
+    )
+    return (
+        tile(split_nibbles, 32),
+        tile(scales.view(torch.uint8), 4),
+        tables.view(torch.int32).view(2, 256, 4),
+    )
+
+
+def _run_fused_gemm(
+    x: torch.Tensor,
+    weight: torch.Tensor,
+    scales: torch.Tensor,
+    table: torch.Tensor,
+    out: torch.Tensor,
+    config: NvFp4GemmConfig,
+) -> None:
+    if config.lanes_per_column:
+        from .rdna3.dot import packed_bf16_dot
+
+        packed_bf16_dot(x, weight, scales, table, out, config)
+    else:
+        from .rdna3.wmma import packed_wmma
+
+        packed_wmma(x, weight, scales, table, out, config)
 
 
 def _rdna3_nvfp4_gemm(
@@ -66,9 +139,15 @@ def _rdna3_nvfp4_gemm(
                 chunk_rows=chunk_rows,
                 batched=batched,
             )
-        from .rdna3.kernel import gemm
 
-        return gemm(x, weight, scales, table, out_features, config)
+        out = x.new_empty((m, out_features))
+        if isinstance(config, NvFp4RowSplitConfig):
+            row = config.split_row
+            _run_fused_gemm(x[:row], weight, scales, table, out[:row], config.bulk)
+            _run_fused_gemm(x[row:], weight, scales, table, out[row:], config.tail)
+        else:
+            _run_fused_gemm(x, weight, scales, table, out, config)
+        return out
 
 
 def _rdna3_nvfp4_gemm_fake(
@@ -128,8 +207,6 @@ class Rdna3FlydslNvFp4LinearKernel(NvFp4LinearKernel):
         return True, None
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
-        from .rdna3.kernel import prepare_nvfp4_weights
-
         layer.nvfp4_out_features = layer.weight.shape[0]
         layer.nvfp4_num_cu = current_platform.num_compute_units(
             layer.weight.device.index

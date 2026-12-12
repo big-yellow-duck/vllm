@@ -13,9 +13,9 @@ from flydsl._mlir.dialects import gpu, scf
 
 from vllm.utils.math_utils import cdiv
 
-from .config import NVFP4_GROUP_SIZE, NvFp4GemmConfig, NvFp4RowSplitConfig
+from .config import NVFP4_GROUP_SIZE, NvFp4GemmConfig
 
-_compiled_gemms: dict[
+_compiled_wmmas: dict[
     tuple[torch.device, torch.dtype, int, int, int, NvFp4GemmConfig],
     Callable[..., None],
 ] = {}
@@ -121,7 +121,7 @@ def _create_staging_views(
 
 
 @flyc.kernel
-def _rdna3_nvfp4_gemm(
+def _rdna3_nvfp4_wmma(
     a: fx.Tensor,
     b_packed: fx.Tensor,
     b_scales: fx.Tensor,
@@ -878,7 +878,7 @@ def _rdna3_nvfp4_gemm(
 
 
 @flyc.jit
-def _launch_nvfp4_gemm(
+def _launch_nvfp4_wmma(
     a: fx.Tensor,
     b_packed: fx.Tensor,
     b_scales: fx.Tensor,
@@ -915,7 +915,7 @@ def _launch_nvfp4_gemm(
     BLOCK_N = GROUP_TILE_N * WAVE_GROUPS_N
     THREADS_PER_GROUP = 32 * WAVES_M * WAVES_N
     THREADS_PER_BLOCK = THREADS_PER_GROUP * WAVE_GROUPS * WORKGROUP_SPLIT_K
-    _rdna3_nvfp4_gemm(
+    _rdna3_nvfp4_wmma(
         a,
         b_packed,
         b_scales,
@@ -954,79 +954,16 @@ def _launch_nvfp4_gemm(
     )
 
 
-def prepare_nvfp4_weights(weight, scales, multiplier):
-    """Repack K16 scale groups and derive both half-precision decode tables."""
-
-    def tile(rows, width):
-        n, columns = rows.shape
-        if n % 64 or columns % width:
-            rows = torch.nn.functional.pad(rows, (0, (-columns) % width, 0, (-n) % 64))
-        return (
-            rows.reshape(-1, 64, (columns + width - 1) // width, width)
-            .transpose(1, 2)
-            .contiguous()
-        )
-
-    words = weight.reshape(*weight.shape[:-1], -1, 4)
-    b0, b1, b2, b3 = words.unbind(-1)
-    split_nibbles = torch.stack(
-        (
-            (b0 & 15) | (b2 << 4),
-            (b0 >> 4) | (b2 & 240),
-            (b1 & 15) | (b3 << 4),
-            (b1 >> 4) | (b3 & 240),
-        ),
-        dim=-1,
-    ).reshape_as(weight)
-
-    block_scales = torch.arange(256, device=weight.device, dtype=torch.int32)
-    block_scales = block_scales.to(torch.uint8).view(torch.float8_e4m3fn).float()
-    levels = torch.tensor(
-        [0, 0.5, 1, 1.5, 2, 3, 4, 6], device=weight.device, dtype=torch.float32
-    )
-    values = (block_scales * multiplier).reshape(256, 1) * levels
-    tables = (
-        torch.stack(
-            (
-                values.to(torch.bfloat16).view(torch.uint8),
-                values.to(torch.float16).view(torch.uint8),
-            )
-        )
-        .view(2, 256, 8, 2)
-        .transpose(2, 3)
-        .contiguous()
-    )
-    return (
-        tile(split_nibbles, 32),
-        tile(scales.view(torch.uint8), 4),
-        tables.view(torch.int32).view(2, 256, 4),
-    )
-
-
-def gemm(
+def packed_wmma(
     x: torch.Tensor,
     weight: torch.Tensor,
     scales: torch.Tensor,
     table: torch.Tensor,
-    n: int,
-    config: NvFp4GemmConfig | NvFp4RowSplitConfig,
-    *,
-    out: torch.Tensor | None = None,
-) -> torch.Tensor:
+    out: torch.Tensor,
+    config: NvFp4GemmConfig,
+) -> None:
     m, k = x.shape
-    if out is None:
-        out = x.new_empty((m, n))
-    if isinstance(config, NvFp4RowSplitConfig):
-        split_row = config.split_row
-        gemm(x[:split_row], weight, scales, table, n, config.bulk, out=out[:split_row])
-        gemm(x[split_row:], weight, scales, table, n, config.tail, out=out[split_row:])
-        return out
-    if config.lanes_per_column:
-        from .dot import packed_bf16_dot
-
-        packed_bf16_dot(x, weight, scales, table, out, config)
-        return out
-
+    n = out.shape[1]
     partials, counters = None, None
     if config.split_k > 1:
         # Each op owns its scratch. The clear is captured along with the launch,
@@ -1047,10 +984,10 @@ def gemm(
         )
     stream = fx.Stream(torch.cuda.current_stream(x.device))
     key = (x.device, x.dtype, n, k, x.stride(0), config)
-    compiled = _compiled_gemms.get(key)
+    compiled = _compiled_wmmas.get(key)
     if compiled is not None:
         compiled(x, weight, scales, table, out, partials, counters, n, k, stream)
-        return out
+        return
 
     # A compiled callable skips FlyDSL's Python tracing. M and scratch lengths
     # stay dynamic so layers with the same projection can share the callable.
@@ -1069,7 +1006,7 @@ def gemm(
         )
     # flyc.compile also runs the kernel on this first call.
     compiled = flyc.compile(
-        _launch_nvfp4_gemm,
+        _launch_nvfp4_wmma,
         *args,
         *split_args,
         n,
@@ -1095,5 +1032,4 @@ def gemm(
         PAIRED_WEIGHT_LOADS=config.paired_weight_loads,
     )
     if compiled is not None:
-        _compiled_gemms[key] = compiled
-    return out
+        _compiled_wmmas[key] = compiled
