@@ -1,0 +1,1 @@
+  linear    |   304 | Rdna3FlydslNvFp4LinearKernel               | language_model.model.layers.[0-62 (48)].linear_attn.{in_proj_qkvz,in_proj_ba,out_proj}, language_model.model.layers.[0-63].mlp.{gate_up_proj,down_proj}, language_model.model.layers.[3-63 (16)].self_attn.{qkv_proj,o_proj}
