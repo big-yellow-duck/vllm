@@ -1,40 +1,26 @@
-# Qwen3.8-27B QUASAR NVFP4 serving comparison
+# Radeon 8060S (gfx1151) · Qwen3.8-27B QUASAR NVFP4
 
-FlyDSL raised mean per-request output throughput by **5.12× to 7.55×** and reduced mean end-to-end request latency by **80.1% to 86.7%** on Radeon 8060S. At four configured streams, mean time to first token increased by 31.7%.
+On Radeon 8060S, the latest FlyDSL run had **5.45×–8.47× the per-request output rate** and **81.3%–88.1% lower mean end-to-end latency** than the archived generic emulation run. Mean time to first token fell at one and two streams and rose **5.6% at four streams** and **11.4% at eight**.
 
-## Setup
+The baseline used generic emulation at `ec39cbd42a`. The idle-machine rerun used FlyDSL at `eebc649fde`. The two revisions include other changes, so the comparison measures end-to-end serving performance and cannot isolate the selector’s effect.
 
-- One Radeon 8060S (`gfx1151`), running vLLM commit `ec39cbd42a8aedb1b4597f9482312e74c40fae53` with the locally rebuilt Octave extension. [Environment](environment.txt)
-- Both runs served the same text-only Qwen3.8-27B QUASAR NVFP4 checkpoint with Octave Compact (`octave_k3v3_compact`), 12 GiB of KV cache, and prefix caching enabled. The baseline used `nvfp4_w4a4=emulation` and the candidate used `nvfp4_w4a4=flydsl`. [Pinned checkpoint](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4/tree/a07bf63ed441cfa8b58731c2ad1ff60fe243ce91) · [Emulation command](emulation/commands.txt) · [FlyDSL command](flydsl/commands.txt)
-- GuideLLM 0.7.3 sent eight-turn conversations at 1, 2, 4, and 8 configured streams. Each turn added a configured 2,048 prompt tokens and generated 512 output tokens. Both reports used seed `20260715`. The server observed roughly 2.1k prompt tokens on the first turn and 17.4k on the eighth turn on average, including chat formatting and prior turns. [Scenario](scenario.json)
+Both runs used [Qwen3.8-27B QUASAR NVFP4](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4/tree/a07bf63ed441cfa8b58731c2ad1ff60fe243ce91) in text-only mode with prefix caching, the same locally built Octave extension, and 12 GiB of Octave Compact KV cache (`octave_k3v3_compact`). GuideLLM 0.7.3 ran eight turns with 2,048 configured new prompt tokens and 512 output tokens per turn, using seed `20260715`.
 
-## Request-level results
-
-The table averages all successful request records for each stream count. The charts average those same records by turn. Output tokens per second is measured per request. Positive throughput changes and negative latency changes indicate improvements.
-
-| Streams | Output tok/s, baseline → candidate | Output tok/s change | Mean TTFT (ms), baseline → candidate | Mean TTFT (ms) change | Mean E2E (s), baseline → candidate | Mean E2E (s) change |
+| Streams | Output tok/s, emulation → FlyDSL | Change | Mean TTFT (ms), emulation → FlyDSL | Change | Mean E2E (s), emulation → FlyDSL | Change |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1.30 → 9.79 | **+654.5%** | 8,975 → 8,369 | **−6.8%** | 394.68 → 52.44 | **−86.7%** |
-| 2 | 1.25 → 8.29 | **+562.8%** | 14,896 → 13,952 | **−6.3%** | 409.21 → 62.26 | **−84.8%** |
-| 4 | 1.24 → 6.36 | **+412.4%** | 17,108 → 22,535 | +31.7% | 412.96 → 82.01 | **−80.1%** |
-| 8 | 1.18 → 6.20 | **+425.6%** | 21,542 → 21,359 | **−0.8%** | 434.35 → 84.84 | **−80.5%** |
+| 1 | 1.30 → 10.98 | **+746.6%** | 8,975 → 7,605 | **−15.3%** | 394.68 → 46.81 | **−88.1%** |
+| 2 | 1.25 → 8.85 | **+607.3%** | 14,896 → 14,856 | **−0.3%** | 409.21 → 58.54 | **−85.7%** |
+| 4 | 1.24 → 8.20 | **+560.7%** | 17,108 → 18,074 | +5.6% | 412.96 → 65.27 | **−84.2%** |
+| 8 | 1.18 → 6.43 | **+444.6%** | 21,542 → 24,002 | +11.4% | 434.35 → 81.18 | **−81.3%** |
 
-The decrease in end-to-end latency held across all four stream settings. Mean time to first token fell by 6.8%, 6.3%, and 0.8% at one, two, and eight streams, respectively. At four streams it rose from 17.11 s to 22.53 s, while the mean number of in-flight requests rose from 2.03 to 4.00.
+Both runs completed 120/120 requests with zero errors or incomplete requests. The table averages all successful requests at each stream count. The charts show per-turn means. Mean in-flight requests matched at one and two streams and changed from 1.97 to 2.20 at four streams and from 4.02 to 4.00 at eight. Model-level accuracy remains unmeasured.
 
-Both reports record zero errors and zero incomplete requests. At 1, 2, and 4 streams, each report contains 8, 16, and 32 successful requests, respectively. At 8 streams, the emulation report contains 64 successful requests and FlyDSL contains 63, with seven FlyDSL records on the final turn. The results come from a single sweep per backend, with FlyDSL run first. [Emulation report](emulation/agent-multiturn-benchmarks.json) · [FlyDSL report](flydsl/agent-multiturn-benchmarks.json)
+[Environment](environment.txt) · [Scenario](scenario.json) · [Emulation commands](emulation/commands.txt) · [FlyDSL commands](flydsl/commands.txt) · [Emulation JSON](emulation/agent-multiturn-benchmarks.json) · [FlyDSL JSON](flydsl/agent-multiturn-benchmarks.json)
 
-## Output tokens per second
+The archived emulation run used `ec39cbd42a8aedb1b4597f9482312e74c40fae53` on December 10, 2026. The FlyDSL rerun used `eebc649fdeb7810a33619a4307128538d0786d54` on December 14, 2026. The reports replace local paths with `$MODEL_DIR` and relative output paths. [Earlier same-revision comparison](https://github.com/big-yellow-duck/vllm/blob/e768f31c1ebea1b93264e0198e01c97a7c6f55ad/README.md)
 
-![Mean per-request output tokens per second by conversation turn at 1, 2, 4, and 8 streams](comparison-plots/compare_tps_by_turn.png)
+![Mean per-request output rate by turn](comparison-plots/compare_tps_by_turn.png)
 
-## Time to first token
+![Mean time to first token by turn](comparison-plots/compare_ttft_by_turn.png)
 
-![Mean time to first token by conversation turn at 1, 2, 4, and 8 streams](comparison-plots/compare_ttft_by_turn.png)
-
-## End-to-end latency
-
-![Mean end-to-end request latency by conversation turn at 1, 2, 4, and 8 streams](comparison-plots/compare_e2e_by_turn.png)
-
-Generated with the benchmark collection's request-level comparison scripts. [GuideLLM benchmark comparison skill](https://github.com/big-yellow-duck/vllm-bench-collection/tree/09388b1e0cb25031d2b05e1a52f349d591770a4c/guidellm-benchmark-compare)
-
-The GuideLLM JSON files retain the complete results and request timings. Local filesystem paths are replaced with portable references.
+![Mean end-to-end latency by turn](comparison-plots/compare_e2e_by_turn.png)
