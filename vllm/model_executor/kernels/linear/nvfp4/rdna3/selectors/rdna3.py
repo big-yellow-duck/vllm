@@ -51,11 +51,12 @@ def _narrow_wmma(m: int, n: int, num_cu: int) -> Schedule:
             stage_k=128 if narrow else 64,
             waves_per_group_n=1,
             traversal_group_m=2,
-            right_cache_modifier=6,
+            right_cache_modifier=4 if five_tiles else 6,
+            lds_mode="swizzle" if narrow else "padding",
             workgroup_split_k=4 if five_tiles else 8,
             lds_stages=2 if five_tiles else 1,
             palette_in_lds=True,
-            packed_stage_offset=not narrow,
+            packed_stage_offset=not (narrow or five_tiles),
         )
     )
 
@@ -69,15 +70,17 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
     if deep and 64 < m <= 80 and n % 128 == 0 and k % 256 == 0:
         columns = 128 if wide else 64
         blocks = n // columns
-        split = cdiv(2 * num_cu, blocks) if wide else min(6, cdiv(10 * num_cu, blocks))
+        # Four waves cover 128 wide K32 loads. Use split K to keep
+        # enough workgroups in flight with half as many column waves.
+        split = min(8 if wide else 6, cdiv(10 * num_cu, blocks))
         return Schedule(
             NvFp4GemmConfig(
                 group_tile_m=80,
                 group_tile_n=columns,
                 stage_k=32 if wide else 64,
-                waves_per_group_n=columns // 16,
+                waves_per_group_n=4,
                 split_k=split,
-                right_cache_modifier=4 if wide else 6,
+                right_cache_modifier=6,
                 left_in_registers=wide,
                 palette_in_lds=True,
                 packed_stage_offset=not wide,
@@ -86,14 +89,23 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
     rows = cdiv(m, 16) * 16 if m <= 64 else 96
     if deep and not wide and rows == 48:
         rows = 64
+    # Two waves cover the K32 copies of a 32-column tile. Keep the
+    # smaller tile when the grid already fills the target without splitting K.
+    compact_limit = 384 if rows == 32 and k <= 4096 else 320
+    compact = (
+        16 < m <= 48
+        and 3072 <= k <= 6144
+        and 256 * num_cu <= n < compact_limit * num_cu
+    )
     if deep and wide and rows == 96:
         # Reduce the accumulator footprint of six row fragments.
         columns = 32
     elif k <= 2048:
         columns = 16
     elif (
-        (n >= 256 * num_cu and 16 < m <= 48)
+        (n >= 256 * num_cu and 16 < m <= 48 and not compact)
         or (k >= 16384 and rows >= 64)
+        or (rows == 96 and 4096 < k <= 6144 and 320 * num_cu <= n < 512 * num_cu)
         or (deep and wide)
     ):
         columns = 64
@@ -103,7 +115,11 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
     row_waves = (
         rows == 64
         and 3072 <= k <= 6144
-        and (n >= 320 * num_cu or (k <= 4096 and n > 128 * num_cu))
+        and (
+            n >= 320 * num_cu
+            or (k <= 4096 and n > 128 * num_cu)
+            or (128 * num_cu < n <= 160 * num_cu and k <= 5120)
+        )
     )
     if row_waves:
         waves_m, waves_n = 4, 1
@@ -130,13 +146,22 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
         blocks_per_cu = 8
     blocks = cdiv(n, columns)
     limit = 4 if deep or rows >= 96 else 12
-    # Four equal partitions avoid a masked final K stage on deep reductions.
+    # A shorter stage limits the live B fragments on tall, deep tiles.
+    short_stage = deep and not wide and rows == 96
+    # Use equal partitions to avoid a masked final K stage.
+    eight_way = k % 1024 == 0 and (
+        (deep and rows == 64)
+        or (rows == 96 and not wide and 12288 <= k < 16384)
+        or short_stage
+    )
     four_way = k % 512 == 0 and (
         (deep and wide and rows >= 32 and blocks <= 6 * num_cu)
         or (n <= 64 * num_cu and k >= 8192 and rows in (48, 64))
     )
     if columns == 16:
         split = 1
+    elif eight_way:
+        split = 8
     elif four_way:
         split = 4
     else:
@@ -145,21 +170,37 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
     direct_palette = (
         rows == 16 and 512 * num_cu <= n < 768 * num_cu and 3072 <= k <= 6144
     )
-    double_buffer = (columns == 16 and rows in (32, 96)) or (
-        four_way and rows == 48 and columns == 32
+    staged_gate = rows == 32 and n >= 512 * num_cu and 3072 <= k <= 4096
+    double_buffer = (
+        staged_gate
+        or (columns == 16 and rows in (32, 96))
+        or (four_way and rows == 48 and columns == 32)
+    )
+    short_k = columns == 16 and rows <= 64
+    unroll_four = short_k and rows in (32, 64)
+    swizzle = (
+        compact
+        or staged_gate
+        or unroll_four
+        or (rows == 48 and 96 * num_cu <= n <= 160 * num_cu and 5120 <= k <= 6144)
+        or (deep and not wide and rows == 64)
+        or (rows == 96 and columns == 32 and eight_way)
     )
     return Schedule(
         NvFp4GemmConfig(
             group_tile_m=rows,
             group_tile_n=columns,
+            stage_k=32 if short_stage else 64,
             waves_per_group_m=waves_m,
             waves_per_group_n=waves_n,
             split_k=split,
             workgroup_split_k=2 if columns == 16 else 1,
-            right_cache_modifier=6 if m <= 32 else 4,
+            right_cache_modifier=6 if m <= 32 or short_k else 4,
+            k_unroll=4 if unroll_four else 2,
+            lds_mode="swizzle" if swizzle else "padding",
             palette_in_lds=not direct_palette,
             lds_stages=2 if double_buffer else 1,
-            packed_stage_offset=True,
+            packed_stage_offset=not (short_stage or short_k),
         )
     )
 
@@ -188,10 +229,14 @@ def _prefill(m: int, n: int, k: int, num_cu: int) -> Schedule:
     rows = 64 if m <= 128 and k <= 2048 else 128
     # Two 32-column slots keep the B footprint of one 64-column tile.
     double_buffer = m <= 512 and n >= 96 * num_cu and 3072 <= k <= 6144
+    # Split reductions benefit from two slots while retaining four K iterations.
+    staged_split = m <= 512 and n <= 64 * num_cu and k == 8192
     narrow = m <= 512 and k <= 8192 and n < 512 * num_cu
     columns = 32 if narrow or double_buffer else 64
     blocks = cdiv(m, rows) * cdiv(n, columns)
     split = min(3, cdiv(8 * num_cu, blocks)) if k >= 8192 else 1
+    if staged_split and blocks >= 5 * num_cu:
+        split = 3
     return Schedule(
         NvFp4GemmConfig(
             group_tile_m=rows,
@@ -201,7 +246,7 @@ def _prefill(m: int, n: int, k: int, num_cu: int) -> Schedule:
             traversal_group_m=4,
             split_k=split,
             k_unroll=4 if narrow and rows == 128 and not double_buffer else 2,
-            lds_stages=2 if double_buffer else 1,
+            lds_stages=2 if double_buffer or staged_split else 1,
             right_cache_modifier=6 if m <= 128 else 0,
             palette_in_lds=True,
             packed_stage_offset=m <= 512,

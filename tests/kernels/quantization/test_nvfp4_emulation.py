@@ -1163,7 +1163,10 @@ def test_rdna3_nvfp4_schedules():
         (48, 2048, 8192, 2, 4),
         (64, 2048, 8192, 1, 4),
         (48, 8192, 28672, 1, 4),
-        (64, 8192, 28672, 1, 4),
+        (64, 8192, 28672, 1, 8),
+        (80, 8192, 28672, 1, 8),
+        (96, 5120, 32768, 1, 8),
+        (512, 2048, 8192, 2, 3),
         (80, 576, 7168, 2, 1),
         (81, 576, 7168, 1, 1),
         (96, 5120, 2048, 2, 1),
@@ -1176,10 +1179,31 @@ def test_rdna3_nvfp4_schedules():
         assert isinstance(config, NvFp4GemmConfig)
         assert (config.lds_stages, config.split_k) == (stages, splits)
 
+    config = select(96, 5120, 32768).config
+    assert isinstance(config, NvFp4GemmConfig)
+    assert config.stage_k == 32 and not config.packed_stage_offset
+
+    config = select(128, 2048, 8192).config
+    assert isinstance(config, NvFp4GemmConfig)
+    assert (config.lds_stages, config.k_unroll) == (2, 4)
+
     config = select(64, 16384, 5120).config
     assert isinstance(config, NvFp4GemmConfig)
     assert (config.waves_per_group_m, config.waves_per_group_n) == (4, 1)
     assert config.lds_stages == 1 and config.weight_groups_per_load(16384, 5120) == 1
+
+    for m, n, k, mode, threads, groups in [
+        (48, 96, 5120, "swizzle", 32, 1),
+        (32, 14336, 5120, "swizzle", 64, 2),
+        (32, 16384, 5120, "padding", 128, 1),
+        (48, 5120, 2048, "padding", 32, 2),
+        (80, 8192, 28672, "padding", 128, 2),
+        (96, 4096, 14336, "swizzle", 64, 1),
+    ]:
+        config = select(m, n, k).config
+        assert isinstance(config, NvFp4GemmConfig)
+        assert (config.lds_mode, config.group_threads) == (mode, threads)
+        assert config.weight_groups_per_load(n, k) == groups
 
     for m, n, k, mode in [
         (16, 5120, 6144, "swizzle"),
