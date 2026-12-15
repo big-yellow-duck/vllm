@@ -33,7 +33,7 @@ def _dot(m: int, n: int, k: int, num_cu: int) -> Schedule:
             right_cache_modifier=6,
             scale_cache_modifier=2,
             right_in_registers=True,
-            b_lds_mode="baseline",
+            lds_mode="baseline",
         )
     )
 
@@ -80,7 +80,6 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
                 right_cache_modifier=4 if wide else 6,
                 left_in_registers=wide,
                 palette_in_lds=True,
-                paired_weight_loads=wide,
                 packed_stage_offset=not wide,
             )
         )
@@ -149,13 +148,6 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
     double_buffer = (columns == 16 and rows in (32, 96)) or (
         four_way and rows == 48 and columns == 32
     )
-    paired = (
-        columns >= 32
-        and not (row_waves or direct_palette)
-        and k % (128 * split) == 0
-        and not (rows == 32 and columns == 64)
-        and not (deep and rows >= 64)
-    )
     return Schedule(
         NvFp4GemmConfig(
             group_tile_m=rows,
@@ -168,7 +160,6 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
             palette_in_lds=not direct_palette,
             lds_stages=2 if double_buffer else 1,
             packed_stage_offset=True,
-            paired_weight_loads=paired,
         )
     )
 
@@ -213,7 +204,6 @@ def _prefill(m: int, n: int, k: int, num_cu: int) -> Schedule:
             lds_stages=2 if double_buffer else 1,
             right_cache_modifier=6 if m <= 128 else 0,
             palette_in_lds=True,
-            paired_weight_loads=columns == 64 and split == 1,
             packed_stage_offset=m <= 512,
         )
     )

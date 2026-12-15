@@ -1055,6 +1055,25 @@ def test_rdna35_nvfp4_dot_crossover_tracks_grid_size():
             assert config.workgroup_split_k == (1 if m == 24 else 8)
 
 
+def test_rdna3_nvfp4_weight_load_width():
+    from dataclasses import replace
+
+    from vllm.model_executor.kernels.linear.nvfp4.rdna3.config import NvFp4GemmConfig
+
+    tile = NvFp4GemmConfig(group_tile_n=32, stage_k=128)
+    assert tile.weight_groups_per_load(64, 4096) == 2
+    assert tile.weight_groups_per_load(63, 4096) == 1
+    assert tile.weight_groups_per_load(64, 4080) == 1
+    assert replace(tile, right_in_registers=True).weight_groups_per_load(64, 4096) == 1
+    assert replace(tile, wave_groups_n=2).weight_groups_per_load(96, 4096) == 1
+    assert replace(tile, workgroup_split_k=2).weight_groups_per_load(64, 4352) == 1
+    assert replace(tile, split_k=2).weight_groups_per_load(64, 4096) == 1
+    # 128 pairs cannot be distributed evenly across three or five waves.
+    for waves in (3, 5):
+        uneven = replace(tile, waves_per_group_m=waves, waves_per_group_n=1)
+        assert uneven.weight_groups_per_load(64, 4096) == 1
+
+
 def test_rdna3_nvfp4_schedules():
     from vllm.model_executor.kernels.linear.nvfp4.rdna3.config import (
         NvFp4GemmConfig,
@@ -1088,18 +1107,30 @@ def test_rdna3_nvfp4_schedules():
         assert isinstance(config, NvFp4GemmConfig)
         assert (config.group_tile_m, config.split_k) == (rows, splits)
 
-    for m, k, paired in [
-        (48, 14336, True),
-        (64, 14336, True),
-        (65, 12288, False),
-        (96, 14336, False),
-        (96, 16384, True),
-        (96, 17408, True),
-        (96, 24576, True),
+    for m, k, groups in [
+        (48, 14336, 2),
+        (64, 14336, 2),
+        (65, 12288, 1),
+        (96, 14336, 1),
+        (96, 16384, 2),
+        (96, 17408, 2),
+        (96, 24576, 2),
     ]:
         config = select(m, 4096, k, cu=20, is_rdna35=True).config
         assert isinstance(config, NvFp4GemmConfig)
-        assert config.paired_weight_loads is paired
+        assert config.weight_groups_per_load(4096, k) == groups
+
+    for m, n, threads, groups in [
+        (96, 512, 64, 2),
+        (96, 1024, 96, 1),
+        (96, 1152, 64, 2),
+        (128, 512, 128, 1),
+        (2048, 512, 64, 2),
+    ]:
+        config = select(m, n, 8192, cu=20, is_rdna35=True).config
+        assert isinstance(config, NvFp4GemmConfig)
+        assert config.group_threads == threads
+        assert config.weight_groups_per_load(n, 8192) == groups
 
     for m, columns in [(4095, 128), (4096, 256), (4162, 256), (6301, 256), (8192, 512)]:
         config = select(m, 5120, 6144, cu=20, is_rdna35=True).config
@@ -1126,7 +1157,6 @@ def test_rdna3_nvfp4_schedules():
         config = select(16, 28672, 4096, cu=cu).config
         assert isinstance(config, NvFp4GemmConfig)
         assert config.palette_in_lds is staged
-        assert config.paired_weight_loads is staged
 
     for m, n, k, stages, splits in [
         (32, 5120, 2048, 2, 1),
@@ -1149,7 +1179,17 @@ def test_rdna3_nvfp4_schedules():
     config = select(64, 16384, 5120).config
     assert isinstance(config, NvFp4GemmConfig)
     assert (config.waves_per_group_m, config.waves_per_group_n) == (4, 1)
-    assert config.lds_stages == 1 and not config.paired_weight_loads
+    assert config.lds_stages == 1 and config.weight_groups_per_load(16384, 5120) == 1
+
+    for m, n, k, mode in [
+        (16, 5120, 6144, "swizzle"),
+        (8, 832, 9472, "padding"),
+        (32, 2048, 8192, "swizzle"),
+        (512, 8192, 28672, "swizzle"),
+        (511, 8192, 28672, "padding"),
+    ]:
+        config = select(m, n, k, cu=20, is_rdna35=True).config
+        assert isinstance(config, NvFp4GemmConfig) and config.lds_mode == mode
 
     tail = select(257, 6144, 4096, cu=20, is_rdna35=True).config
     assert isinstance(tail, NvFp4RowSplitConfig) and tail.split_row == 256
@@ -1198,9 +1238,11 @@ def test_rdna_nvfp4_lds_reuse(k, unroll, left_in_registers):
     scales = torch.rand(n, k // 16, device="cuda").to(torch.float8_e4m3fn)
     w, s, tables = prepare_nvfp4_weights(weight, scales, x.new_tensor(0.125))
 
-    def run(stages):
+    def run(stages, stage_k=64, mode="padding"):
         config = NvFp4GemmConfig(
             group_tile_m=32,
+            stage_k=stage_k,
+            lds_mode=mode,
             k_unroll=unroll,
             left_in_registers=left_in_registers,
             lds_stages=stages,
@@ -1210,6 +1252,10 @@ def test_rdna_nvfp4_lds_reuse(k, unroll, left_in_registers):
         return out
 
     torch.testing.assert_close(run(2), run(1), atol=0, rtol=0)
+    for stage_k in (32, 64, 128):
+        expected = run(2, stage_k)
+        for mode in ("baseline", "swizzle"):
+            torch.testing.assert_close(run(2, stage_k, mode), expected, atol=0, rtol=0)
 
 
 @pytest.mark.skipif(
@@ -1500,6 +1546,15 @@ def test_rdna_nvfp4_lds_reuse(k, unroll, left_in_registers):
             9216,
             1024,
             id="paired-k16-weight-loads-w4a16",
+        ),
+        pytest.param(
+            "compressed-tensors",
+            True,
+            torch.bfloat16,
+            2048,
+            8192,
+            24,
+            id="k32-swizzle-w4a16",
         ),
         pytest.param("quark", False, torch.bfloat16, 96, 1280, 3, id="quark-w4a4"),
     ],
