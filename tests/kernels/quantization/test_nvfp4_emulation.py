@@ -1122,6 +1122,35 @@ def test_rdna3_nvfp4_schedules():
         assert isinstance(config, NvFp4GemmConfig)
         assert config.lds_stages == stages
 
+    for cu, staged in [(32, True), (48, False)]:
+        config = select(16, 28672, 4096, cu=cu).config
+        assert isinstance(config, NvFp4GemmConfig)
+        assert config.palette_in_lds is staged
+        assert config.paired_weight_loads is staged
+
+    for m, n, k, stages, splits in [
+        (32, 5120, 2048, 2, 1),
+        (48, 2048, 8192, 2, 4),
+        (64, 2048, 8192, 1, 4),
+        (48, 8192, 28672, 1, 4),
+        (64, 8192, 28672, 1, 4),
+        (80, 576, 7168, 2, 1),
+        (81, 576, 7168, 1, 1),
+        (96, 5120, 2048, 2, 1),
+        (96, 6144, 4096, 1, 1),
+        (128, 5120, 6144, 2, 1),
+        (512, 16384, 5120, 2, 1),
+        (640, 16384, 5120, 1, 1),
+    ]:
+        config = select(m, n, k).config
+        assert isinstance(config, NvFp4GemmConfig)
+        assert (config.lds_stages, config.split_k) == (stages, splits)
+
+    config = select(64, 16384, 5120).config
+    assert isinstance(config, NvFp4GemmConfig)
+    assert (config.waves_per_group_m, config.waves_per_group_n) == (4, 1)
+    assert config.lds_stages == 1 and not config.paired_weight_loads
+
     tail = select(257, 6144, 4096, cu=20, is_rdna35=True).config
     assert isinstance(tail, NvFp4RowSplitConfig) and tail.split_row == 256
     for m in (256, 273, 513):

@@ -41,7 +41,9 @@ def _dot(m: int, n: int, k: int, num_cu: int) -> Schedule:
 def _narrow_wmma(m: int, n: int, num_cu: int) -> Schedule:
     # Reduce within a workgroup when there are very few column tiles.
     narrow = n <= 8 * num_cu and m <= 128
-    rows = 16 if narrow or m <= 48 else 32
+    # Five row fragments fit exactly with smaller tiles and fewer local splits.
+    five_tiles = not narrow and 64 < m <= 80
+    rows = 16 if narrow or m <= 48 or five_tiles else 32
     return Schedule(
         NvFp4GemmConfig(
             group_tile_m=rows,
@@ -50,7 +52,8 @@ def _narrow_wmma(m: int, n: int, num_cu: int) -> Schedule:
             waves_per_group_n=1,
             traversal_group_m=2,
             right_cache_modifier=6,
-            workgroup_split_k=8,
+            workgroup_split_k=4 if five_tiles else 8,
+            lds_stages=2 if five_tiles else 1,
             palette_in_lds=True,
             packed_stage_offset=not narrow,
         )
@@ -87,7 +90,7 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
     if deep and wide and rows == 96:
         # Reduce the accumulator footprint of six row fragments.
         columns = 32
-    elif k <= 2048 and m <= 80:
+    elif k <= 2048:
         columns = 16
     elif (
         (n >= 256 * num_cu and 16 < m <= 48)
@@ -97,12 +100,22 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
         columns = 64
     else:
         columns = 32
-    waves_m = 1 if rows <= 48 else 2
-    waves_n = columns // 16 if rows <= 48 else max(1, columns // 32)
-    if deep and not wide:
-        if rows <= 64:
-            waves_m = rows // 16
-        waves_n = 1
+    # Give each wave one row fragment and share a single B tile across waves.
+    row_waves = (
+        rows == 64
+        and 3072 <= k <= 6144
+        and (n >= 320 * num_cu or (k <= 4096 and n > 128 * num_cu))
+    )
+    if row_waves:
+        waves_m, waves_n = 4, 1
+    elif deep and not wide:
+        waves_m, waves_n = (rows // 16 if rows <= 64 else 2), 1
+    elif columns == 16:
+        waves_m, waves_n = (1 if rows in (16, 48) else 2), 1
+    elif rows <= 48:
+        waves_m, waves_n = 1, columns // 16
+    else:
+        waves_m, waves_n = 2, columns // 32
 
     # Target more independent blocks for deep reductions. Cap the number of
     # partial outputs for tall tiles and leave two K stages per partition.
@@ -113,17 +126,32 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
     elif n <= 64 * num_cu or k >= 12288:
         blocks_per_cu = 12
     elif k <= 4096:
-        blocks_per_cu = 6
+        blocks_per_cu = 4 if rows == 96 else 6
     else:
         blocks_per_cu = 8
     blocks = cdiv(n, columns)
     limit = 4 if deep or rows >= 96 else 12
-    split = min(limit, k // 128, cdiv(blocks_per_cu * num_cu, blocks))
-    local_split = 1
-    if columns == 16 and m <= 64:
-        local_split, split = 2, 1
+    # Four equal partitions avoid a masked final K stage on deep reductions.
+    four_way = k % 512 == 0 and (
+        (deep and wide and rows >= 32 and blocks <= 6 * num_cu)
+        or (n <= 64 * num_cu and k >= 8192 and rows in (48, 64))
+    )
+    if columns == 16:
+        split = 1
+    elif four_way:
+        split = 4
+    else:
+        split = min(limit, k // 128, cdiv(blocks_per_cu * num_cu, blocks))
+
+    direct_palette = (
+        rows == 16 and 512 * num_cu <= n < 768 * num_cu and 3072 <= k <= 6144
+    )
+    double_buffer = (columns == 16 and rows in (32, 96)) or (
+        four_way and rows == 48 and columns == 32
+    )
     paired = (
         columns >= 32
+        and not (row_waves or direct_palette)
         and k % (128 * split) == 0
         and not (rows == 32 and columns == 64)
         and not (deep and rows >= 64)
@@ -135,9 +163,10 @@ def _small_wmma(m: int, n: int, k: int, num_cu: int) -> Schedule:
             waves_per_group_m=waves_m,
             waves_per_group_n=waves_n,
             split_k=split,
-            workgroup_split_k=local_split,
+            workgroup_split_k=2 if columns == 16 else 1,
             right_cache_modifier=6 if m <= 32 else 4,
-            palette_in_lds=True,
+            palette_in_lds=not direct_palette,
+            lds_stages=2 if double_buffer else 1,
             packed_stage_offset=True,
             paired_weight_loads=paired,
         )
@@ -166,7 +195,10 @@ def _prefill(m: int, n: int, k: int, num_cu: int) -> Schedule:
             )
         )
     rows = 64 if m <= 128 and k <= 2048 else 128
-    columns = 32 if m <= 512 and k <= 8192 and n < 512 * num_cu else 64
+    # Two 32-column slots keep the B footprint of one 64-column tile.
+    double_buffer = m <= 512 and n >= 96 * num_cu and 3072 <= k <= 6144
+    narrow = m <= 512 and k <= 8192 and n < 512 * num_cu
+    columns = 32 if narrow or double_buffer else 64
     blocks = cdiv(m, rows) * cdiv(n, columns)
     split = min(3, cdiv(8 * num_cu, blocks)) if k >= 8192 else 1
     return Schedule(
@@ -177,7 +209,8 @@ def _prefill(m: int, n: int, k: int, num_cu: int) -> Schedule:
             waves_per_group_n=1,
             traversal_group_m=4,
             split_k=split,
-            k_unroll=4 if columns == 32 and rows == 128 else 2,
+            k_unroll=4 if narrow and rows == 128 and not double_buffer else 2,
+            lds_stages=2 if double_buffer else 1,
             right_cache_modifier=6 if m <= 128 else 0,
             palette_in_lds=True,
             paired_weight_loads=columns == 64 and split == 1,
