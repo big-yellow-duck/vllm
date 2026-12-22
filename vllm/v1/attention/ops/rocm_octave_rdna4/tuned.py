@@ -10,7 +10,7 @@ from vllm.utils.math_utils import cdiv, round_up
 
 from .geometry import OctaveGeometry
 from .hip import HipOctave
-from .splits import DEFAULT_WORKSPACE_BYTES, recommend_splits
+from .splits import DEFAULT_WORKSPACE_BYTES, packed_workspace_bytes, recommend_splits
 
 _DEFAULT_MAX_STREAMED_SPLITS = 16
 
@@ -49,6 +49,9 @@ def startup_scratch_bytes(
     """Budget shared by streamed, expanded, and split packed attention."""
     requests = min(tokens, requests)
     capacity = round_up(capacity, 32)
+    if dim == 128:
+        # D128 always reads packed pages and never stages an expanded prefix.
+        return packed_workspace_bytes(tokens, heads, kv, dim, capacity)
     split_bytes = tokens * heads * (dim + 2) * 4
     streamed = _workspace_bytes(_streamed_aux_buffers(tokens, heads, kv, dim, requests))
     partials = _DEFAULT_MAX_STREAMED_SPLITS * round_up(split_bytes, 256)
@@ -65,12 +68,14 @@ def startup_scratch_bytes(
 
 
 class TunedHipOctave(HipOctave):
-    """Choose precompiled scalar/decode or matrix kernels for D=256/R=64."""
+    """Choose precompiled scalar/decode or matrix kernels for dense attention."""
 
     def __init__(self, head_dim: int, rope_dim: int, arch: str):
         super().__init__(OctaveGeometry(head_dim, rope_dim), arch, geometry_only=False)
 
     def _use_geometry(self, query, cache, table, prefill):
+        if self._geometry_only:
+            return True
         heads, kv_heads = query.shape[1], cache.shape[1]
         if kv_heads <= 0 or heads % kv_heads:
             return False
@@ -145,6 +150,7 @@ class TunedHipOctave(HipOctave):
         cache_dtype,
         *,
         prefill=False,
+        causal=True,
         context_capacity=None,
         budget=DEFAULT_WORKSPACE_BYTES,
     ):
@@ -161,6 +167,7 @@ class TunedHipOctave(HipOctave):
             page_size=cache.shape[2],
             cache_dtype=cache_dtype,
             prefill=prefill,
+            causal=causal,
             head_dim=self.head_dim,
             budget=budget,
             specialized_fast=not self._use_geometry(query, cache, block_table, prefill),
@@ -218,7 +225,8 @@ class TunedHipOctave(HipOctave):
         requests, pages = table.shape
         kv = cache.shape[1]
         if (
-            kv <= 0
+            self._geometry_only
+            or kv <= 0
             or heads <= 0
             or heads % kv != 0
             or not tokens

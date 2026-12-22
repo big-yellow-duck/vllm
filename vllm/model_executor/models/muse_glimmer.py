@@ -1063,6 +1063,8 @@ class MuseGlimmerModel(nn.Module, EagleModelMixin):
         self.embed_tokens = VocabParallelEmbedding(
             config.vocab_size,
             config.hidden_size,
+            quant_config=quant_config,
+            prefix=maybe_prefix(prefix, "embed_tokens"),
         )
         # MuseGlimmer normalizes token embeddings with a weightless RMSNorm instead of
         # Gemma's sqrt(hidden_size) multiplier.
@@ -1233,6 +1235,15 @@ class MuseGlimmerForCausalLM(
         self.text_config = text_config
         self.quant_config = quant_config
         self.has_vision = _muse_glimmer_has_vision(config)
+        if (
+            quant_config is not None
+            and quant_config.get_name() == "fractional_q4"
+            and vllm_config.model_config.supports_multimodal_inputs
+        ):
+            raise NotImplementedError(
+                "Muse Glimmer fractional_q4 supports text only. "
+                "Set --limit-mm-per-prompt to disable image and video."
+            )
 
         with self._mark_language_model(vllm_config):
             self.model = MuseGlimmerModel(

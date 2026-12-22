@@ -346,12 +346,12 @@ def test_rdna4_mtp_four_token_k3v4_matches_reference(dtype, num_splits, kernel):
     [(128, 32), (192, 48), (512, 128), (128, 64), (256, 32), (256, 128)],
 )
 def test_rdna4_geometry_rejects_unsupported_head_and_rope(head_dim, rope_dim):
-    """RDNA4 Octave must reject every geometry outside the shipped 256/64 ABI."""
+    """RDNA4 Octave must reject every geometry outside the shipped dense layouts."""
     from vllm.v1.attention.ops.rocm_octave_rdna4 import OctaveGeometry, TunedHipOctave
 
-    with pytest.raises(ValueError, match="only head dimension 256 with 64 RoPE"):
+    with pytest.raises(ValueError, match="D=128/RoPE=128 or D=256/RoPE=64"):
         OctaveGeometry(head_dim, rope_dim)
-    with pytest.raises(ValueError, match="only head dimension 256 with 64 RoPE"):
+    with pytest.raises(ValueError, match="D=128/RoPE=128 or D=256/RoPE=64"):
         TunedHipOctave(head_dim, rope_dim, "gfx1201")
 
 
@@ -1438,3 +1438,158 @@ def test_sparse_decode_matches_reference(
         indices[1, 0] = p
         graph.replay()
         torch.testing.assert_close(out[1], exact_v.expand_as(out[1]), rtol=0, atol=0)
+
+
+@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 D128 split budget")
+@pytest.mark.parametrize("kv_heads,capacity", [(2, 24576), (8, 2048)])
+def test_glimmer_packed_workspace_covers_split_schedule(kv_heads, capacity):
+    from vllm.v1.attention.ops.rocm_octave_rdna4.splits import recommend_splits
+    from vllm.v1.attention.ops.rocm_octave_rdna4.tuned import startup_scratch_bytes
+
+    budget = startup_scratch_bytes(
+        tokens=4096, heads=32, kv=kv_heads, dim=128, requests=8, capacity=24576
+    )
+    # No D256 expanded/streamed buffers are needed for either model.
+    assert budget <= 260 << 20
+    for tokens in (1, 16, 32, 128, 255, 256, 1024, 1025, 4096):
+        args = dict(
+            tokens=tokens,
+            heads=32,
+            kv_heads=kv_heads,
+            requests=1,
+            capacity=capacity,
+            page_size=BLOCK,
+            cache_dtype="octave_k3v4",
+            prefill=tokens > 128,
+            head_dim=128,
+            specialized_fast=False,
+            causal=kv_heads == 2,
+        )
+        assert recommend_splits(**args, budget=budget) == recommend_splits(**args)
+
+
+@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 D128 dense attention")
+@pytest.mark.parametrize("cache_dtype", CACHE_DTYPES)
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@pytest.mark.parametrize(
+    "group,window,causal",
+    [(16, 0, True), (16, 2048, True), (4, 2048, False), (4, 5, False)],
+)
+def test_rdna4_glimmer_attention(cache_dtype, dtype, group, window, causal):
+    """Target and DFlash2 with an unaligned window and shuffled pages."""
+    from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
+
+    torch.manual_seed(88)
+    dev = "cuda"
+    arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    engine = TunedHipOctave(128, 128, arch)
+    fmt = engine.layout(cache_dtype)
+    signs = sq.sign_bits(128).to(dev)
+    tokens, kv_heads, chunk = 2099, 2, 19
+    heads = kv_heads * group
+    pages = math.ceil(tokens / BLOCK)
+    table = torch.randperm(pages, device=dev, dtype=torch.int32)[None]
+    pos = torch.arange(tokens, device=dev)
+    slots = table[0, pos // BLOCK].long() * BLOCK + pos % BLOCK
+    cache = torch.empty(
+        pages, kv_heads, BLOCK, fmt.slot_bytes, device=dev, dtype=torch.uint8
+    )
+    key, value = torch.randn(2, tokens, kv_heads, 128, device=dev, dtype=dtype)
+    engine.store(key, value, cache, slots, signs, cache_dtype)
+    packed = cache[slots // BLOCK, :, slots % BLOCK]
+    expected = sq.reference_quantize(key, value, fmt)
+    # FP32 reductions can put a scale or a code on either side of a tie.
+    assert (packed != expected).float().mean().item() < 1e-4
+    k, v = sq.reference_dequantize(packed, fmt)
+    q = torch.randn(chunk, heads, 128, device=dev, dtype=dtype)
+    # A concentrated Glimmer query fits WMMA after rotation. The next row
+    # is still out of range after rotation and needs the FP32 repair.
+    q[0, 0, 0] = 40
+    q[1, 0].fill_(1000)
+    seq = torch.tensor([tokens], device=dev, dtype=torch.int32)
+    lengths = (pos[-chunk:] + 1).int()
+    starts = torch.tensor([0, chunk], device=dev, dtype=torch.int32)
+    distance = lengths[:, None] - 1 - pos
+    visible = distance >= 0 if causal else torch.ones_like(distance, dtype=torch.bool)
+    if window:
+        visible &= distance.abs() < window
+
+    for prefill in (False, True):
+        if prefill:
+            # Prefill reads the current chunk at its original precision.
+            k[-chunk:] = key[-chunk:]
+            v[-chunk:] = value[-chunk:]
+        scores = (
+            torch.einsum(
+                "thgd,shd->thgs", q.float().view(chunk, kv_heads, group, 128), k
+            )
+            * 128**-0.5
+        )
+        probs = scores.masked_fill(~visible[:, None, None], -torch.inf).softmax(-1)
+        ref = torch.einsum("thgs,shd->thgd", probs, v).reshape_as(q)
+        for splits in (1, 13):
+            if prefill:
+                out = engine.prefill(
+                    q,
+                    key[-chunk:],
+                    value[-chunk:],
+                    cache,
+                    table,
+                    starts,
+                    seq,
+                    signs,
+                    cache_dtype,
+                    window=window,
+                    causal=causal,
+                    splits=splits,
+                )
+            else:
+                out = engine.decode(
+                    q,
+                    cache,
+                    table,
+                    torch.zeros_like(lengths),
+                    lengths,
+                    signs,
+                    cache_dtype,
+                    window=window,
+                    non_causal_lens=None if causal else seq,
+                    splits=splits,
+                )
+            torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
+
+
+@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 draft tiles")
+def test_rdna4_glimmer_draft_boundaries_and_padding():
+    """One four-query tile spans requests. Padding must not read a page."""
+    from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
+
+    arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    engine = TunedHipOctave(128, 128, arch)
+    dev = "cuda"
+    dtype = "octave_k3v4"
+    fmt = engine.layout(dtype)
+    signs = sq.sign_bits(128).to(dev)
+    cache = torch.empty(2, 1, BLOCK, fmt.slot_bytes, device=dev, dtype=torch.uint8)
+    key, value = torch.randn(2, 2 * BLOCK, 1, 128, device=dev, dtype=torch.bfloat16)
+    engine.store(key, value, cache, torch.arange(2 * BLOCK, device=dev), signs, dtype)
+    q = torch.randn(8, 4, 128, dtype=key.dtype, device=dev)
+    table = torch.tensor([[0], [1]], device=dev, dtype=torch.int32)
+    mapping = torch.tensor([0, 0, 0, 1, 1, 1, 1, 9], device=dev, dtype=torch.int32)
+    lengths = torch.tensor([5, 6, 7, 8, 9, 10, 11, 0], device=dev, dtype=torch.int32)
+    seq = torch.tensor([7, 11], device=dev, dtype=torch.int32)
+    out = engine.decode(
+        q,
+        cache,
+        table,
+        mapping,
+        lengths,
+        signs,
+        dtype,
+        window=2048,
+        non_causal_lens=seq,
+        splits=3,
+    )
+    ends = torch.tensor([7, 7, 7, 11, 11, 11, 11, 0], device=dev, dtype=torch.int32)
+    ref = sq.reference_attention(q, cache, table, mapping, ends, fmt, 128**-0.5)
+    torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)

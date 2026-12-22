@@ -16,6 +16,9 @@ struct PagedCache {
   uint8_t* data;
   int64_t page_stride, head_stride, token_stride;
   int page_size, heads;
+  int window = 0;
+  // For bidirectional draft blocks the causal lengths still locate each Q.
+  const int32_t* non_causal_lens = nullptr;
 
   __device__ uint8_t* at(int page, int head, int offset) const {
     return data + page * page_stride + head * head_stride +
@@ -101,9 +104,13 @@ int launch_prefill_expanded(float* out, void* keys, void* values,
 
 namespace geometry {
 
-decltype(octave_rdna4::launch_store) launch_store;
-decltype(octave_rdna4::launch_decode) launch_decode;
-decltype(octave_rdna4::launch_prefill) launch_prefill;
+template <int D>
+struct Dense {
+  static int slot_bytes(int64_t format);
+  static decltype(octave_rdna4::launch_store) launch_store;
+  static decltype(octave_rdna4::launch_decode) launch_decode;
+  static decltype(octave_rdna4::launch_prefill) launch_prefill;
+};
 
 int launch_window_store(Activation key, Activation value, const int64_t* slots,
                         const int32_t* positions, Shadow recent, Shadow sinks,

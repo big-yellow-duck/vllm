@@ -656,6 +656,7 @@ class RocmPlatform(Platform):
         "deepseek_v4_fp8",
         "compressed-tensors",
         "fbgemm_fp8",
+        "fractional_q4",
         "inc",
         "quark",
         "mxfp4",

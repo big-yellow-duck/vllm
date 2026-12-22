@@ -1,7 +1,7 @@
 # Octave KV: a 3-bit KV cache for ROCm
 
 `ROCM_OCTAVE` is an attention backend for AMD GPUs that keeps the KV cache of
-full-attention layers at 3-4 bits per value, with native HIP kernels on RDNA3,
+decoder layers at 3-4 bits per value, with native HIP kernels on RDNA3,
 CDNA3, and RDNA4. Select it with `--kv-cache-dtype octave_k3v3_compact`,
 `octave_k3v3` or
 `octave_k3v4` (the backend is picked from the cache dtype;
@@ -26,17 +26,16 @@ multi-token verification (MTP / speculative decoding) as a first-class case.
 
 ## Supported models
 
-The format exploits *partial rotary embeddings*: models whose attention heads
-apply RoPE to a fraction of the head dims. The native kernels are built for
-head size 256 with 64 rotary dims (`partial_rotary_factor = 0.25`), the
-attention shape of the Qwen3-Next / Qwen3.5 / Qwen3.6 / Qwen3.8 family (dense
-and MoE, e.g. Qwen3.8-27B, Qwen3.6-35B-A3B, Qwen3.5-122B-A10B). Like the MLA
-backends, which serve only models with multi-head latent attention, Octave KV is
-tied to an attention shape, not to a model.
+All three architectures support heads of size 256 with 64 rotary dimensions
+(`partial_rotary_factor = 0.25`), as used by the Qwen3-Next, Qwen3.5,
+Qwen3.6 and Qwen3.8 families.
 
-Models with full RoPE (Llama, Qwen3, Mistral, ...) or other head sizes are
-rejected with an explicit error. Sliding window, ALiBi, attention
-sinks, soft-capping and encoder attention are not supported.
+RDNA4 dense attention also supports heads of size 128 with a configured
+rotary width of 128, including the interleaved RoPE and NoPE layers of Muse
+Glimmer 1.5. The backend accepts full or sliding attention and a uniform
+causal or bidirectional mask per batch. RDNA3 and CDNA3 require causal full
+attention. ALiBi, attention sinks, attention soft-capping and encoder attention
+are unsupported. The RDNA4 sparse QSA path still requires D=256/RoPE=64.
 
 RDNA3 and CDNA3 decode support GQA groups of 1, 2, 4, 6, or 8 query heads per
 KV head. RDNA4 dense decode also supports these groups and has a generic
@@ -47,16 +46,25 @@ which all three tiers support.
 
 ## Format
 
-One slot per (token, KV head). V is always rotated as one 256-dim block
-(random signs, then a Walsh-Hadamard transform) and gets 3 or 4 bits per dim.
-K has two layouts:
+Each (token, KV head) occupies one slot. Random sign flips and a
+Walsh-Hadamard transform rotate V over the entire head before 3-bit or
+4-bit quantization. K has two layouts.
 
-- **Block K** (`octave_k3v3`, `octave_k3v4`): four 64-dim blocks, each rotated
-  on its own. The first block holds exactly the 64 rotary dims and gets 4 bits
-  per dim, the three NoPE blocks 3 bits; each block has its own scale.
-- **Compact K** (`octave_k3v3_compact`): rotated over all 256 dims like V,
-  3 bits per dim, one scale. The rotation spreads the rotary dims over the
-  whole head, so they need no extra bits; slots pad to 4 bytes instead of 8.
+- **Block K** (`octave_k3v3`, `octave_k3v4`) rotates and scales independent
+  64-dimensional blocks. D256 uses 4 bits for the first block and 3 for the
+  remaining three. D128 uses 4 bits for both blocks, including the target's
+  NoPE layers. This keeps one layout across layers. The model applies any
+  positional rotation before the cache write.
+- **Compact K** (`octave_k3v3_compact`) rotates the whole head like V and
+  uses 3 bits per dimension with one scale. Slots align to 4 bytes.
+
+| D128 cache | K bytes | V bytes | FP16 scales | Total bytes including padding |
+| --- | ---: | ---: | ---: | ---: |
+| `octave_k3v4` | 64 | 64 | 3 | 136 |
+| `octave_k3v3` | 64 | 48 | 3 | 120 |
+| `octave_k3v3_compact` | 48 | 48 | 2 | 100 |
+
+D256 uses the following byte offsets.
 
 | Bytes (block K) | Content |
 | --- | --- |
@@ -125,9 +133,9 @@ padding queries a K length of 0.
 
 ## Architecture contract
 
-Kernels are native: HIP or FlyDSL, never Triton. There is no fallback: an
-architecture without a required kernel is rejected at startup with an error
-naming what is missing. The kernels in this tree are HIP; a FlyDSL kernel
+Octave cache and attention kernels use native HIP or FlyDSL. An architecture
+without a required kernel is rejected at startup with an error naming what
+is missing. The kernels in this tree use HIP. A FlyDSL kernel
 (for example a CDNA prefill) must keep the same signature and semantics, pass
 the same tests, and report a clear error when `flydsl` is not installed.
 
@@ -146,13 +154,31 @@ empty stubs. Kernel dispatch identifies other RDNA3 targets as unvalidated.
 | Prefill | WMMA | MFMA | Streamed WMMA, FP16-expanded WMMA, and packed HIP |
 
 For RDNA4 targets, CMake compiles the kernels in `csrc/attention/octave_rdna4/`
-into the same `_C` extension. The kernels use the same Octave cache formats
-and causal metadata. Dense prefill selects a path based on the chunk size,
-prefix length, query/head tiling, and available workspace. Streamed prefill
+into the same `_C` extension. D256 causal full attention selects a prefill
+path based on the chunk size, prefix length, query/head tiling, and available
+workspace. Streamed prefill
 reads the packed prefix directly. Expanded prefill unpacks the prefix for reuse
 across query positions. The packed path can run with one split and no split
 scratch. The metadata builder reserves shared workspace before graph capture.
-RDNA4 also provides packed sparse attention for QSA.
+RDNA4 also provides packed sparse attention for QSA. All D128 attention uses
+the packed path and only reserves workspace for the output and split partials.
+Windowed and bidirectional attention use the packed path at either head size.
+
+The D128 WMMA kernel fills its 16 rows with either the 16 query heads of
+one target KV head or four consecutive DFlash2 queries with four heads
+each. A tile crossing requests uses the scalar repair path. Each query
+splits only its visible interval, preserving absolute page indices. For
+position `p` and window `W`, the first visible key is `max(0, p-W+1)`.
+The target ends at `p`. The bidirectional draft can read through
+`min(sequence_length-1, p+W-1)`. Splits wholly inside the target's current
+unquantized chunk accumulate V directly. Mixed splits rotate V into the
+same basis as the packed prefix before accumulation.
+
+Glimmer's normalized queries can have large individual components. The D128
+kernel checks the magnitude of the rotated query used with packed keys.
+For raw keys, large FP16 and BF16 query values that fit FP16 can be used
+directly with FP32 accumulation. Rows outside the supported numerical range
+are recomputed in FP32.
 
 The portable dot4 decode stays as the reference tier the tests compare the
 native tiers against.
@@ -219,3 +245,29 @@ python benchmarks/attention_benchmarks/benchmark.py \
     --model Qwen/Qwen3.8-27B --head-dim 256 --num-q-heads 6 --num-kv-heads 1 \
     --batch-specs q1s100k q4s100k q2ks100k
 ```
+
+## Muse Glimmer 1.5 INT4 on RDNA4
+
+Build vLLM for RDNA4 with the native Octave operators. The following
+text-only TP1 configuration uses the official packed INT4 target and the
+five-layer DFlash2 assistant. The target has 13 full attention layers and
+39 sliding layers. Both the sliding layers and the assistant use 2,048-token
+windows.
+
+```bash
+vllm serve meta-models/Muse-Glimmer-1.5-30B-INT4 \
+    --dtype bfloat16 --max-model-len 24576 --max-num-seqs 8 \
+    --max-num-batched-tokens 4096 --enable-prefix-caching \
+    --gpu-memory-utilization 0.9 --kv-cache-memory-bytes 8589934592 \
+    --limit-mm-per-prompt '{"image":0,"video":0}' \
+    --attention-backend ROCM_OCTAVE --kv-cache-dtype octave_k3v4 \
+    --speculative-config '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-INT4-assistant","num_speculative_tokens":15,"attention_backend":"ROCM_OCTAVE"}' \
+    -cc '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,3,4,5,6,7,8]}'
+```
+
+The `fractional_q4` weight loader reads packed uint4 codes, FP16 offsets
+and FP16 scales in groups of 256. Its Triton linear kernel dequantizes
+weight tiles to BF16. The target emulates the checkpoint's per-token INT8
+activation grid and the draft uses BF16 activations. Selecting Octave changes the
+checkpoint's original KV precision for both models. Verify both startup
+backend summaries show `ROCM_OCTAVE` and the requested KV dtype.
