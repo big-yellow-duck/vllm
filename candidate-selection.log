@@ -1,0 +1,10 @@
+2026-12-22 09:56:06,929 INFO vllm.config.cache Using octave_k3v4 data type to store kv cache. It reduces the GPU memory footprint and boosts the performance. Meanwhile, it may cause accuracy drop without a proper scaling factor
+2026-12-22 09:56:18,796 DEBUG vllm.model_executor.kernels.linear Using AiterW4A16MxFp4LinearKernel for MXFP4 GEMM
+  attention |    16 | ROCM_OCTAVE [kv_cache=octave_k3v4] | language_model.model.layers.[3-63 (16)].self_attn.attn
+  linear    |   304 | AiterW4A16MxFp4LinearKernel        | language_model.model.layers.[0-62 (48)].linear_attn.{in_proj_qkvz,in_proj_ba,out_proj}, language_model.model.layers.[0-63].mlp.{gate_up_proj,down_proj}, language_model.model.layers.[3-63 (16)].self_attn.{qkv_proj,o_proj}
+2026-12-22 09:56:23,185 INFO vllm.v1.worker.gpu.model_runner Model loading took 17.04 GiB memory and 5.565042 seconds
+2026-12-22 16:00:41,257 INFO vllm.config.cache Using octave_k3v4 data type to store kv cache. It reduces the GPU memory footprint and boosts the performance. Meanwhile, it may cause accuracy drop without a proper scaling factor
+2026-12-22 16:00:53,155 DEBUG vllm.model_executor.kernels.linear Using AiterW4A16MxFp4LinearKernel for MXFP4 GEMM
+  attention |    16 | ROCM_OCTAVE [kv_cache=octave_k3v4] | language_model.model.layers.[3-63 (16)].self_attn.attn
+  linear    |   304 | AiterW4A16MxFp4LinearKernel        | language_model.model.layers.[0-62 (48)].linear_attn.{in_proj_qkvz,in_proj_ba,out_proj}, language_model.model.layers.[0-63].mlp.{gate_up_proj,down_proj}, language_model.model.layers.[3-63 (16)].self_attn.{qkv_proj,o_proj}
+2026-12-22 16:00:57,487 INFO vllm.v1.worker.gpu.model_runner Model loading took 17.04 GiB memory and 5.498449 seconds
