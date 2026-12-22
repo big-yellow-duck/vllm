@@ -207,15 +207,31 @@ void decode(const Tensor& out, const Tensor& query, const Tensor& cache,
   if (non_causal_lens)
     x.cache.non_causal_lens =
         vector_data<int32_t>(*non_causal_lens, block_table.size(0), device);
+  const auto* map = vector_data<int32_t>(q_to_req, x.tokens, device);
+  const auto* lengths = vector_data<int32_t>(q_to_klen, x.tokens, device);
+  auto stream = c10::cuda::getCurrentCUDAStream().stream();
+  // The split pass reuses the aligned FP32 output for rotated queries.
+  const auto requests = block_table.size(0);
+  const bool grouped = non_causal_lens
+                           ? x.cache.heads == 8 && x.tokens >= 8 * requests
+                           : x.cache.heads == 2;
+  if (dim == 128 && fmt == 4 && x.heads == 32 && grouped && splits > 1 &&
+      x.tokens && requests && x.cache.page_size >= 16 &&
+      !(x.cache.page_size & (x.cache.page_size - 1)) &&
+      reinterpret_cast<uintptr_t>(x.out) % 16 == 0 && std::isfinite(scale) &&
+      scale > 0) {
+    check_launch(geometry::launch_grouped_decode(
+        x.out, x.partials, x.query, x.cache, x.table, block_table.stride(0),
+        map, lengths, x.signs, x.tokens, requests, splits, scale, x.dtype,
+        stream));
+    return;
+  }
   const auto launch = dim == 128     ? geometry::Dense<128>::launch_decode
                       : use_geometry ? geometry::Dense<256>::launch_decode
                                      : launch_decode;
   check_launch(launch(x.out, x.partials, x.query, x.cache, x.table,
-                      block_table.stride(0),
-                      vector_data<int32_t>(q_to_req, x.tokens, device),
-                      vector_data<int32_t>(q_to_klen, x.tokens, device),
-                      x.signs, x.tokens, x.heads, splits, scale, x.dtype, fmt,
-                      c10::cuda::getCurrentCUDAStream().stream()));
+                      block_table.stride(0), map, lengths, x.signs, x.tokens,
+                      x.heads, splits, scale, x.dtype, fmt, stream));
 }
 
 void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
@@ -223,7 +239,8 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
              const Tensor& block_table, const Tensor& starts,
              const Tensor& lengths, const std::optional<Tensor>& scratch,
              const Tensor& signs, double scale, int64_t splits, int64_t fmt,
-             bool use_geometry, int64_t window, bool causal) {
+             bool use_geometry, int64_t window, bool causal,
+             const std::optional<Tensor>& tiles) {
   const int dim = dense_dim(query, use_geometry);
   TORCH_CHECK_VALUE(
       window >= 0 && window <= INT32_MAX &&
@@ -239,6 +256,29 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
   const auto requests = lengths.numel();
   check_chunk(key, value, block_table, x, requests, dim);
   const c10::cuda::CUDAGuard guard(device);
+  if (tiles) {
+    TORCH_CHECK_VALUE(dim == 128 && fmt == 4 && x.heads == 32 &&
+                          x.cache.heads == 2 && splits == 1 && causal &&
+                          std::isfinite(scale) && scale > 0 &&
+                          tiles->dim() == 4,
+                      "Tiled prefill requires causal D128 K3V4 GQA16");
+    const int64_t buffers = tiles->size(0), capacity = tiles->size(2);
+    check_buffer(*tiles, {buffers, 2, capacity, 256}, at::kHalf, device);
+    TORCH_CHECK_VALUE(
+        buffers > 0 && buffers <= requests && capacity > 0 &&
+            capacity <= INT32_MAX && capacity % 32 == 0 &&
+            reinterpret_cast<uintptr_t>(tiles->data_ptr()) % 16 == 0,
+        "Expected aligned FP16 staging with a multiple of 32 keys");
+    if (x.tokens == 0) return;
+    check_launch(geometry::launch_tiled_prefill(
+        x.out, static_cast<_Float16*>(tiles->data_ptr()), x.query, k, v,
+        x.cache, x.table, block_table.stride(0),
+        vector_data<int32_t>(starts, requests + 1, device),
+        vector_data<int32_t>(lengths, requests, device), x.signs, requests,
+        x.tokens, buffers, capacity, scale, x.dtype,
+        c10::cuda::getCurrentCUDAStream().stream()));
+    return;
+  }
   if (!causal)
     x.cache.non_causal_lens = vector_data<int32_t>(lengths, requests, device);
   const auto launch = dim == 128     ? geometry::Dense<128>::launch_prefill
@@ -433,7 +473,8 @@ TORCH_LIBRARY_FRAGMENT(_C, ops) {
       "octave_rdna4_prefill(Tensor(a!) out, Tensor query, Tensor key, "
       "Tensor value, Tensor cache, Tensor block_table, Tensor starts, "
       "Tensor lengths, Tensor(b!)? scratch, Tensor signs, float scale, "
-      "int splits, int fmt, bool use_geometry, int window=0, bool causal=True) "
+      "int splits, int fmt, bool use_geometry, int window=0, bool causal=True, "
+      "Tensor(c!)? tiles=None) "
       "-> ()");
   ops.impl("octave_rdna4_prefill", at::kCUDA, &prefill);
   ops.def(

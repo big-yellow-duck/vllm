@@ -115,13 +115,16 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
         self.kv_sharing_target_layer_name = kv_sharing_target_layer_name
         self.config = get_current_vllm_config()
         scheduler = self.config.scheduler_config
+        capacity = self.config.model_config.max_model_len
+        if self.window and head_size == 128:
+            capacity = min(capacity, self.window + scheduler.max_num_batched_tokens)
         self._scratch_workspace_bytes = startup_scratch_bytes(
             tokens=scheduler.max_num_batched_tokens,
             heads=self.num_heads,
             kv=self.num_kv_heads,
             dim=head_size,
             requests=scheduler.max_num_seqs,
-            capacity=self.config.model_config.max_model_len,
+            capacity=capacity,
         )
         rope_dim = sq.rope_dim_from_hf_config(
             self.config.model_config.hf_text_config, head_size
@@ -196,7 +199,11 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
         q_shape = tuple(query.shape)
         workspace: tuple[tuple[tuple[int, ...], torch.dtype], ...]
         path, workspace = "packed", ()
-        if key is not None and not self.window and non_causal_lens is None:
+        if (
+            key is not None
+            and (not self.window or self.head_size == 128)
+            and non_causal_lens is None
+        ):
             path, workspace = self.engine.prefill_workspace(
                 query,
                 cache,
@@ -205,6 +212,7 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
                 self.scale,
                 self._scratch_workspace_bytes,
                 uniform_prefix,
+                window=self.window,
             )
         if not workspace:
             splits = self.engine.suggest_splits(
@@ -231,7 +239,18 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
         fp32 = buffers[0]
         signs = self._signs(query.device)
         args = (cache, table, mapping, lengths, signs, self.kv_cache_dtype)
-        if path == "streamed":
+        if path == "tiled":
+            self.engine.prefill(
+                query,
+                key,
+                value,
+                *args,
+                out=fp32,
+                scale=self.scale,
+                window=self.window,
+                tiles=buffers[1],
+            )
+        elif path == "streamed":
             logger.debug_once("ROCM_OCTAVE (RDNA4) prefill reads packed prefix tiles")
             self.engine.prefill_streamed(
                 query,

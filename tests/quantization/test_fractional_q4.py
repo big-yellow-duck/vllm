@@ -78,10 +78,12 @@ def test_glimmer_int4_octave_with_dflash2(vllm_runner):
     with vllm_runner(
         model,
         dtype="bfloat16",
+        block_size=64,  # 256 tokens per target page and 64 per draft page.
         max_model_len=4096,
         max_num_batched_tokens=2048,
         max_num_seqs=2,
         enable_chunked_prefill=True,
+        enable_prefix_caching=True,
         enforce_eager=True,
         disable_log_stats=False,
         limit_mm_per_prompt={"image": 0, "video": 0},
@@ -94,24 +96,39 @@ def test_glimmer_int4_octave_with_dflash2(vllm_runner):
             "attention_backend": "ROCM_OCTAVE",
         },
     ) as runner:
-        prompt = (
-            "Here is some padding: "
-            + " red" * 2200
-            + "\nWhat is the capital of France? Reply with only the city name."
-        )
-        (result,) = runner.llm.chat(
-            [{"role": "user", "content": prompt}],
-            sampling_params=SamplingParams(
-                temperature=0,
-                max_tokens=128,
-                stop_token_ids=[200008],
-                skip_special_tokens=False,
-            ),
-            chat_template_kwargs={"reasoning_effort": "low"},
-            use_tqdm=False,
-        )
-        assert len(result.prompt_token_ids) > 2048
-        answer = result.outputs[0].text.rsplit("to=user<|message|>", 1)[-1]
-        assert answer.strip().rstrip(".") == "Paris"
+        prefix = "Here is some padding: " + " red" * 2200
+        # The second prefill reads both a cached prefix beyond the sliding
+        # window and a fresh suffix longer than the decode threshold.
+        prefix_ids = None
+        for suffix, country, city in [
+            ("", "France", "Paris"),
+            (" blue" * 300, "Italy", "Rome"),
+        ]:
+            prompt = (
+                prefix
+                + suffix
+                + f"\nWhat is the capital of {country}? Reply with only the city name."
+            )
+            (result,) = runner.llm.chat(
+                [{"role": "user", "content": prompt}],
+                sampling_params=SamplingParams(
+                    temperature=0,
+                    max_tokens=128,
+                    stop_token_ids=[200008],
+                    skip_special_tokens=False,
+                ),
+                chat_template_kwargs={"reasoning_effort": "low"},
+                use_tqdm=False,
+            )
+            assert result.prompt_token_ids is not None
+            assert len(result.prompt_token_ids) > 2048
+            if prefix_ids is None:
+                prefix_ids = result.prompt_token_ids[:2304]
+            else:
+                assert result.prompt_token_ids[:2304] == prefix_ids
+                assert result.num_cached_tokens == 2304
+                assert len(result.prompt_token_ids) - result.num_cached_tokens > 128
+            answer = result.outputs[0].text.rsplit("to=user<|message|>", 1)[-1]
+            assert answer.strip().rstrip(".") == city
         metrics = {m.name: m for m in runner.llm.get_metrics()}
         assert metrics["vllm:spec_decode_num_accepted_tokens"].value > 0

@@ -64,6 +64,30 @@ def recommend_splits(
     group = heads // kv_heads
     maximum = min(256, _floor2(budget // (tokens * heads * (head_dim + 2) * 4)))
     if not specialized_fast:
+        if (
+            head_dim == 128
+            and cache_dtype == "octave_k3v4"
+            and not prefill
+            and heads == 32
+            and page_size >= 16
+            and (page_size & (page_size - 1)) == 0
+            and (
+                (causal and group == 16)
+                or (not causal and group == 4 and tokens >= 8 * requests)
+            )
+        ):
+            if tokens < 8 * requests:
+                # A single wave owns the query and all sixteen heads.
+                target = 128 if capacity <= 2048 else 256
+                splits = min(_ceil2(target / tokens), _ceil2(capacity / 64))
+                return min(maximum, max(2, splits))
+            # Eight target positions or sixteen bidirectional draft positions
+            # share the unpacked tile. Aim for 1024 resident or queued waves.
+            tile = 8 if causal else 16
+            waves = 8 if causal else 4
+            blocks = math.ceil(tokens / tile) * kv_heads
+            splits = _ceil2(1024 / (blocks * waves))
+            return min(maximum, max(2, min(splits, _ceil2(capacity / 256))))
         rows = _MATRIX_ROWS
         head_tile = min(group, rows)
         head_tiles = math.ceil(group / head_tile)

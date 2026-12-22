@@ -50,8 +50,12 @@ def startup_scratch_bytes(
     requests = min(tokens, requests)
     capacity = round_up(capacity, 32)
     if dim == 128:
-        # D128 always reads packed pages and never stages an expanded prefix.
-        return packed_workspace_bytes(tokens, heads, kv, dim, capacity)
+        packed = packed_workspace_bytes(tokens, heads, kv, dim, capacity)
+        if heads == 32 and kv == 2:
+            # Reuse up to two full prefixes across requests in one call.
+            tiled = min(2, requests) * kv * capacity * dim * 4
+            return min(DEFAULT_WORKSPACE_BYTES, max(min(packed, 512 << 20), tiled))
+        return packed
     split_bytes = tokens * heads * (dim + 2) * 4
     streamed = _workspace_bytes(_streamed_aux_buffers(tokens, heads, kv, dim, requests))
     partials = _DEFAULT_MAX_STREAMED_SPLITS * round_up(split_bytes, 256)
@@ -219,11 +223,42 @@ class TunedHipOctave(HipOctave):
         )
 
     def prefill_workspace(
-        self, query, cache, table, context_capacity, scale, budget, uniform_prefix=None
+        self,
+        query,
+        cache,
+        table,
+        context_capacity,
+        scale,
+        budget,
+        uniform_prefix=None,
+        *,
+        window=0,
     ):
         tokens, heads, dim = query.shape
         requests, pages = table.shape
         kv = cache.shape[1]
+        if (
+            dim == 128
+            and heads == 32
+            and kv == 2
+            and cache.shape[-1] == self.layout("octave_k3v4").slot_bytes
+            and requests > 0
+            and tokens >= 16 * requests
+            and isfinite(scale)
+            and scale > 0
+        ):
+            # Paged prefix and original-precision live chunk share a WMMA
+            # layout. A sliding layer only needs the visible tail.
+            capacity = pages * cache.shape[2]
+            if context_capacity is not None and context_capacity > 0:
+                capacity = min(capacity, context_capacity)
+            if window:
+                capacity = min(capacity, window + tokens - 1)
+            capacity = round_up(capacity, 32)
+            if capacity:
+                buffers = min(requests, budget // (kv * capacity * dim * 4))
+                if buffers:
+                    return "tiled", (((buffers, kv, capacity, 2 * dim), torch.float16),)
         if (
             self._geometry_only
             or kv <= 0

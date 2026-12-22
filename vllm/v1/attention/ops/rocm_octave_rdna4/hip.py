@@ -200,6 +200,7 @@ class HipOctave:
         splits=1,
         out=None,
         scratch=None,
+        tiles=None,
     ):
         out, scratch = self._buffers(query, splits, out, scratch, 256)
         torch.ops._C.octave_rdna4_prefill(
@@ -221,6 +222,7 @@ class HipOctave:
             or self._use_geometry(query, cache, block_table, True),
             window,
             causal,
+            tiles,
         )
         return out
 

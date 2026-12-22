@@ -1449,7 +1449,7 @@ def test_glimmer_packed_workspace_covers_split_schedule(kv_heads, capacity):
     budget = startup_scratch_bytes(
         tokens=4096, heads=32, kv=kv_heads, dim=128, requests=8, capacity=24576
     )
-    # No D256 expanded/streamed buffers are needed for either model.
+    # At this length the packed split budget also covers D128 staging.
     assert budget <= 260 << 20
     for tokens in (1, 16, 32, 128, 255, 256, 1024, 1025, 4096):
         args = dict(
@@ -1527,6 +1527,44 @@ def test_rdna4_glimmer_attention(cache_dtype, dtype, group, window, causal):
         )
         probs = scores.masked_fill(~visible[:, None, None], -torch.inf).softmax(-1)
         ref = torch.einsum("thgs,shd->thgd", probs, v).reshape_as(q)
+        if prefill and group == 16 and cache_dtype == "octave_k3v4":
+            path, workspace = engine.prefill_workspace(
+                q, cache, table, tokens, 128**-0.5, 4 << 20, window=window
+            )
+            assert path == "tiled"
+            ((shape, tile_dtype),) = workspace
+            out = engine.prefill(
+                q,
+                key[-chunk:],
+                value[-chunk:],
+                cache,
+                table,
+                starts,
+                seq,
+                signs,
+                cache_dtype,
+                window=window,
+                tiles=torch.empty(shape, device=dev, dtype=tile_dtype),
+            )
+            torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
+            if window and dtype == torch.bfloat16:
+                # A stale host hint must not truncate the visible suffix.
+                # A smaller allocation triggers the device-side FP32 repair.
+                small = torch.empty((1, 2, 32, 256), device=dev, dtype=tile_dtype)
+                out = engine.prefill(
+                    q,
+                    key[-chunk:],
+                    value[-chunk:],
+                    cache,
+                    table,
+                    starts,
+                    seq,
+                    signs,
+                    cache_dtype,
+                    window=window,
+                    tiles=small,
+                )
+                torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
         for splits in (1, 13):
             if prefill:
                 out = engine.prefill(
@@ -1634,3 +1672,211 @@ def test_rdna4_glimmer_draft_boundaries_and_padding():
     ends = torch.tensor([7, 7, 7, 11, 11, 11, 11, 0], device=dev, dtype=torch.int32)
     ref = sq.reference_attention(q, cache, table, mapping, ends, fmt, 128**-0.5)
     torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
+
+
+@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 grouped verification")
+def test_rdna4_glimmer_graph_live_splits():
+    """The graph reads only the populated splits as the prefix grows."""
+    from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
+
+    torch.manual_seed(107)
+    arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    engine = TunedHipOctave(128, 128, arch)
+    dev = "cuda"
+    dtype = "octave_k3v4"
+    fmt, signs = engine.layout(dtype), sq.sign_bits(128).to(dev)
+    pages, page = 66, 256
+    table = torch.randperm(pages, device=dev, dtype=torch.int32)[None]
+    cache = torch.empty(pages, 2, page, fmt.slot_bytes, device=dev, dtype=torch.uint8)
+    key, value = torch.randn(2, pages * page, 2, 128, device=dev, dtype=torch.bfloat16)
+    engine.store(key, value, cache, torch.arange(len(key), device=dev), signs, dtype)
+    q = torch.randn(1, 32, 128, device=dev, dtype=key.dtype)
+    out = torch.empty_like(q, dtype=torch.float32)
+    mapping = torch.zeros(1, device=dev, dtype=torch.int32)
+    lengths = torch.ones_like(mapping)
+    scratch = torch.empty(1, 32, 256, 130, device=dev)
+
+    def call():
+        engine.decode(
+            q,
+            cache,
+            table,
+            mapping,
+            lengths,
+            signs,
+            dtype,
+            splits=256,
+            scratch=scratch,
+            out=out,
+        )
+
+    call()
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        call()
+    for n in (1, 8193, 16411, 2047):
+        scratch.fill_(torch.nan)
+        lengths.fill_(n)
+        graph.replay()
+        ref = sq.reference_attention(q, cache, table, mapping, lengths, fmt, 128**-0.5)
+        torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
+
+
+@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 grouped verification")
+@pytest.mark.parametrize(
+    "kv_heads,page,window", [(2, 256, 0), (2, 256, 37), (8, 64, 37)]
+)
+def test_rdna4_glimmer_grouped_verification(kv_heads, page, window):
+    """Exercise complete, mixed-request and padded tiles in a single launch."""
+    from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
+
+    torch.manual_seed(18)
+    arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    engine = TunedHipOctave(128, 128, arch)
+    dev = "cuda"
+    dtype = "octave_k3v4"
+    fmt, signs = engine.layout(dtype), sq.sign_bits(128).to(dev)
+    table = torch.randperm(6, device=dev, dtype=torch.int32).view(3, 2)
+    cache = torch.full(
+        (6, kv_heads, page, fmt.slot_bytes), 255, dtype=torch.uint8, device=dev
+    )
+    counts = [19, 14, 12]
+    ends = [page + 9, page + 4, page + 7]
+    seq = torch.tensor(ends, device=dev, dtype=torch.int32)
+    q = torch.randn(48, 32, 128, dtype=torch.bfloat16, device=dev)
+    q[7, 3].fill_(1000)
+    mapping = torch.full((48,), 99, dtype=torch.int32, device=dev)
+    lengths = torch.zeros_like(mapping)
+    ref = torch.zeros_like(q, dtype=torch.float32)
+    start = 0
+    for r, (n, count) in enumerate(zip(ends, counts, strict=True)):
+        pos = torch.arange(n, device=dev)
+        slots = table[r, pos // page].long() * page + pos % page
+        k, v = torch.randn(2, n, kv_heads, 128, dtype=q.dtype, device=dev)
+        engine.store(k, v, cache, slots, signs, dtype)
+        k, v = sq.reference_dequantize(cache[slots // page, :, slots % page], fmt)
+        rows = slice(start, start + count)
+        mapping[rows], lengths[rows] = r, pos[-count:] + 1
+        distance = pos[-count:, None] - pos
+        mask = (
+            (distance >= 0)
+            if kv_heads == 2
+            else torch.ones_like(distance, dtype=torch.bool)
+        )
+        if window:
+            mask &= distance.abs() < window
+        queries = q[rows].float().view(count, kv_heads, -1, 128)
+        scores = torch.einsum("thgd,shd->thgs", queries, k) * 128**-0.5
+        probs = scores.masked_fill(~mask[:, None, None], -torch.inf).softmax(-1)
+        ref[rows] = torch.einsum("thgs,shd->thgd", probs, v).reshape_as(q[rows])
+        start += count
+    for splits in (4, 32):
+        out = engine.decode(
+            q,
+            cache,
+            table,
+            mapping,
+            lengths,
+            signs,
+            dtype,
+            non_causal_lens=seq if kv_heads == 8 else None,
+            window=window,
+            splits=splits,
+        )
+        torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
+        assert not out[start:].count_nonzero()
+
+
+@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 tiled prefill")
+@pytest.mark.parametrize("window", [0, 2048])
+@pytest.mark.parametrize("activation", [torch.bfloat16, torch.float16])
+def test_rdna4_glimmer_ragged_prefill_replay(window, activation):
+    """Reuse one staging buffer across requests and graph replays."""
+    from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
+
+    torch.manual_seed(37)
+    arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    engine = TunedHipOctave(128, 128, arch)
+    dev = "cuda"
+    dtype = "octave_k3v4"
+    fmt, signs = engine.layout(dtype), sq.sign_bits(128).to(dev)
+    page, pages = 256, 12
+    chunks = [137, 0, 33, 19]
+    tokens = sum(chunks)
+    starts = torch.tensor([0, 137, 137, 170, tokens], device=dev, dtype=torch.int32)
+    seq = torch.tensor([2903, 0, 2338, 19], device=dev, dtype=torch.int32)
+    table = torch.randperm(4 * pages, device=dev, dtype=torch.int32).view(4, pages)
+    cache = torch.empty(
+        4 * pages, 2, page, fmt.slot_bytes, device=dev, dtype=torch.uint8
+    )
+    count = 4 * pages * page
+    k, v = torch.randn(2, count, 2, 128, device=dev, dtype=activation)
+    engine.store(k, v, cache, torch.arange(count, device=dev), signs, dtype)
+    q = torch.randn(tokens, 32, 128, device=dev, dtype=k.dtype)
+    key, value = torch.randn(2, tokens, 2, 128, device=dev, dtype=k.dtype)
+    out = torch.empty_like(q, dtype=torch.float32)
+    capacity = page * pages
+    budget = capacity * 1024
+    path, workspace = engine.prefill_workspace(
+        q, cache, table, capacity, 128**-0.5, budget, window=window
+    )
+    assert path == "tiled"
+    ((shape, tile_dtype),) = workspace
+    assert shape[0] == 1
+    assert shape[2] == (2240 if window else capacity)
+    assert engine.prefill_workspace(
+        q, cache, table, capacity, 128**-0.5, shape[2] * 1024 - 1, window=window
+    ) == ("packed", ())
+    tiles = torch.empty(shape, device=dev, dtype=tile_dtype)
+
+    def call():
+        engine.prefill(
+            q,
+            key,
+            value,
+            cache,
+            table,
+            starts,
+            seq,
+            signs,
+            dtype,
+            out=out,
+            window=window,
+            tiles=tiles,
+        )
+
+    call()
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        call()
+    for _ in range(2):
+        out.fill_(torch.nan)
+        tiles.fill_(torch.nan)
+        graph.replay()
+        for r, chunk in enumerate(chunks):
+            if not chunk:
+                continue
+            n, start = int(seq[r]), int(starts[r])
+            rows = slice(start, start + chunk)
+            pos = torch.arange(n, device=dev)
+            k, v = sq.reference_dequantize(
+                cache[table[r, pos // page].long(), :, pos % page], fmt
+            )
+            k[-chunk:], v[-chunk:] = key[rows], value[rows]
+            delta = pos[-chunk:, None] - pos
+            visible = delta >= 0
+            if window:
+                visible &= delta < window
+            scores = (
+                torch.einsum(
+                    "thgd,shd->thgs", q[rows].float().view(chunk, 2, 16, 128), k
+                )
+                * 128**-0.5
+            )
+            weights = scores.masked_fill(~visible[:, None, None], -torch.inf).softmax(
+                -1
+            )
+            ref = torch.einsum("thgs,shd->thgd", weights, v).reshape_as(out[rows])
+            torch.testing.assert_close(out[rows], ref, atol=0.004, rtol=0.004)
+        table.copy_(table.flip(0))
+        seq.copy_(torch.tensor([143, 0, 2911, 2055], device=dev, dtype=torch.int32))

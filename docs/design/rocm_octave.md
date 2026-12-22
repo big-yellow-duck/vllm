@@ -160,28 +160,42 @@ workspace. Streamed prefill
 reads the packed prefix directly. Expanded prefill unpacks the prefix for reuse
 across query positions. The packed path can run with one split and no split
 scratch. The metadata builder reserves shared workspace before graph capture.
-RDNA4 also provides packed sparse attention for QSA. All D128 attention uses
-the packed path and only reserves workspace for the output and split partials.
-Windowed and bidirectional attention use the packed path at either head size.
+RDNA4 also provides packed sparse attention for QSA.
 
-The D128 WMMA kernel fills its 16 rows with either the 16 query heads of
-one target KV head or four consecutive DFlash2 queries with four heads
-each. A tile crossing requests uses the scalar repair path. Each query
-splits only its visible interval, preserving absolute page indices. For
+### D128 target and draft attention
+
+For D128 `octave_k3v4` with 32 query heads, the two-KV-head target and
+eight-KV-head DFlash2 assistant use grouped WMMA verification. A target
+wave covers 16 heads of one query. A draft wave covers four queries with
+four heads each. Up to eight target positions or 16 draft positions share
+one unpacked K/V tile. When a tile crosses a request boundary, the kernel
+processes each consecutive run separately. Padding produces empty partials
+without a page lookup. The packed geometry path handles other formats and
+head counts, small draft batches and calls without split workspace.
+
+The block reads only the union of visible keys and masks the scores of
+each query independently. Page indices remain absolute. For
 position `p` and window `W`, the first visible key is `max(0, p-W+1)`.
 The target ends at `p`. The bidirectional draft can read through
-`min(sequence_length-1, p+W-1)`. Splits wholly inside the target's current
-unquantized chunk accumulate V directly. Mixed splits rotate V into the
-same basis as the packed prefix before accumulation.
+`min(sequence_length-1, p+W-1)`. Full attention has no left bound beyond
+the start of the request.
 
-For these two D128 tiles, `octave_k3v4` uses four-bit codes for both K
-blocks and V. Each pair of lanes reads one word per vector. Each lane
-decodes four consecutive coordinates with two byte permutations. The
-kernel transposes V in shared memory and swaps eight-key halves on
-alternating groups of rows to reduce bank conflicts. Target tiles load
-two positions per loop iteration. A short target tile repeats the last
-valid load and masks the repeated entries out of the softmax. Draft
-tiles check visibility for each query before reading the page.
+The verification kernel partitions the prefix in units of 16 keys. It
+prefetches two tiles for the target and one for the draft. The lanes
+decode the two nibble planes of each packed word and transpose V in
+shared memory. The small-batch target path uses a single wave and feeds
+K directly into WMMA. Its graph can reserve up to 256 splits and choose
+the active count from the live sequence length on the GPU. The last
+kernel merges FP32 partials and inverts the value rotation once per row.
+
+For longer target prefills, a staging kernel restores packed prefix
+rows to the original basis and appends the current unquantized K/V
+chunk. The two matrices share an FP16 workspace in WMMA operand order.
+A sliding layer stages at most `W-1` prefix rows plus the chunk. Each
+staging buffer costs 1,024 bytes per position, rounded to 32 positions.
+Buffers are reused across requests within the shared workspace budget.
+Small chunks and calls that cannot fit one buffer use the packed path.
+The persistent page format is unchanged.
 
 Glimmer's normalized queries can have large individual components. The D128
 kernel checks the magnitude of the rotated query used with packed keys.
@@ -273,6 +287,12 @@ vllm serve meta-models/Muse-Glimmer-1.5-30B-INT4 \
     --speculative-config '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-INT4-assistant","num_speculative_tokens":15,"attention_backend":"ROCM_OCTAVE"}' \
     -cc '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,3,4,5,6,7,8]}'
 ```
+
+For a 262,144-token cached prefix, set `--max-model-len 266240` to leave
+4,096 positions for the new prompt and generated tokens. Keep the scheduler
+chunk limit at 4,096. Eight requests sharing this prefix can reuse the
+same full-attention pages. Eight independent prefixes require separate KV
+capacity. Check the startup cache estimate before selecting concurrency.
 
 The `fractional_q4` weight loader reads packed uint4 codes, FP16 offsets
 and FP16 scales in groups of 256. Its Triton linear kernel dequantizes
