@@ -174,6 +174,15 @@ The target ends at `p`. The bidirectional draft can read through
 unquantized chunk accumulate V directly. Mixed splits rotate V into the
 same basis as the packed prefix before accumulation.
 
+For these two D128 tiles, `octave_k3v4` uses four-bit codes for both K
+blocks and V. Each pair of lanes reads one word per vector. Each lane
+decodes four consecutive coordinates with two byte permutations. The
+kernel transposes V in shared memory and swaps eight-key halves on
+alternating groups of rows to reduce bank conflicts. Target tiles load
+two positions per loop iteration. A short target tile repeats the last
+valid load and masks the repeated entries out of the softmax. Draft
+tiles check visibility for each query before reading the page.
+
 Glimmer's normalized queries can have large individual components. The D128
 kernel checks the magnitude of the rotated query used with packed keys.
 For raw keys, large FP16 and BF16 query values that fit FP16 can be used

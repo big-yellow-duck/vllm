@@ -1559,6 +1559,47 @@ def test_rdna4_glimmer_attention(cache_dtype, dtype, group, window, causal):
             torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
 
 
+@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 D128 vector loads")
+@pytest.mark.parametrize("kv_heads", [2, 8])
+def test_rdna4_glimmer_packed_tile_tail(kv_heads):
+    """Check both nibble planes, independent K scales and a poisoned tail."""
+    from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
+
+    torch.manual_seed(63)
+    dev = "cuda"
+    arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    engine = TunedHipOctave(128, 128, arch)
+    dtype = "octave_k3v4"
+    fmt = engine.layout(dtype)
+    # Generate codes directly to exercise the full LUT independently of store.
+    cache = torch.randint(
+        256, (3, kv_heads, BLOCK, fmt.slot_bytes), dtype=torch.uint8, device=dev
+    )
+    scales = cache[..., fmt.off_scales : fmt.off_scales + 6].view(torch.float16)
+    scales[:] = torch.tensor([0.25, 0.75, 0.5], device=dev)
+    scales[1, :, 3:] = torch.nan
+    table = torch.tensor([[2, 0, 1]], dtype=torch.int32, device=dev)
+    q = torch.randn(4, 32, 128, dtype=torch.bfloat16, device=dev)
+    mapping = torch.zeros(4, dtype=torch.int32, device=dev)
+    lengths = torch.arange(4, dtype=torch.int32, device=dev) + 2 * BLOCK
+    seq = lengths[-1:] if kv_heads == 8 else None
+    ends = lengths if seq is None else seq.expand_as(lengths)
+    ref = sq.reference_attention(q, cache, table, mapping, ends, fmt, 128**-0.5)
+    for splits in (1, 8):
+        out = engine.decode(
+            q,
+            cache,
+            table,
+            mapping,
+            lengths,
+            sq.sign_bits(128).to(dev),
+            dtype,
+            non_causal_lens=seq,
+            splits=splits,
+        )
+        torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
+
+
 @pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 draft tiles")
 def test_rdna4_glimmer_draft_boundaries_and_padding():
     """One four-query tile spans requests. Padding must not read a page."""

@@ -103,18 +103,32 @@ __device__ void transform(float (&x)[F::VL], int lane) {
 #pragma unroll
   for (int i = 0; i < F::VL; ++i) x[i] *= inv;
 }
+__device__ __forceinline__ uint32_t lower_centroids(uint32_t index) {
+  return __builtin_amdgcn_perm(0xfaeee2d5u, 0xc6b6a182u, index);
+}
+__device__ __forceinline__ uint32_t upper_centroids(uint32_t index) {
+  return __builtin_amdgcn_perm(0x7e5f4a3au, 0x2b1e1206u, index);
+}
 template <int Bits>
 __device__ int centroid(int c) {
   if constexpr (Bits == 3) {
     return int(
         int8_t(__builtin_amdgcn_perm(0x7f4f2d0eu, 0xf2d3b181u, uint32_t(c))));
   } else {
-    uint32_t lo =
-        __builtin_amdgcn_perm(0xfaeee2d5u, 0xc6b6a182u, uint32_t(c & 7));
-    uint32_t hi =
-        __builtin_amdgcn_perm(0x7e5f4a3au, 0x2b1e1206u, uint32_t(c & 7));
+    uint32_t lo = lower_centroids(c & 7);
+    uint32_t hi = upper_centroids(c & 7);
     return int(int8_t(c < 8 ? lo : hi));
   }
+}
+// A pair of lanes shares one packed word. Select the low or high nibbles
+// and look up four consecutive signed coordinates in two permutations.
+__device__ __forceinline__ uint32_t unpack_four_4bit(const uint8_t* p,
+                                                     int lane) {
+  const uint32_t codes =
+      reinterpret_cast<const uint32_t*>(p)[lane / 2] >> (4 * (lane & 1));
+  const uint32_t index = codes & 0x07070707u;
+  const uint32_t mask = ((codes >> 3) & 0x01010101u) * 0xffu;
+  return (lower_centroids(index) & ~mask) | (upper_centroids(index) & mask);
 }
 template <int Bits>
 __device__ int code(float x, float rms) {
@@ -444,6 +458,8 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
   // One wave computes QK for D128. This avoids exchanging partial
   // scores through LDS and keeps the four waves available for PV.
   constexpr bool Parallel = F::D != 128;
+  constexpr bool Packed4 = F::D == 128 && !F::compact && F::vbits == 4 &&
+                           (Group == 16 || Group == 4);
   static_assert(sizeof(Shared<F>) <= 65536, "geometry LDS bound");
   __shared__ Shared<F> s;
   const int tid = threadIdx.x, lane = tid % 32, wave = tid / 32,
@@ -581,9 +597,20 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
       matrix_lds_barrier();
       query_packed = packed;
     }
-    for (int t = wave; t < F::Tile; t += F::Waves) {
+    // Issue two independent target loads together to hide global latency.
+    constexpr int LoadUnroll = Packed4 && Group == 16 ? 2 : 1;
+    static_assert(F::Tile % F::Waves == 0);
+#pragma unroll LoadUnroll
+    for (int j = 0; j < F::Tile / F::Waves; ++j) {
+      const int t = wave + j * F::Waves;
       int pos = posbase + t;
       bool live = t < count;
+      if constexpr (Packed4 && Group == 16) {
+        // All 16 heads share one interval. Repeat its last valid load on a
+        // short tile. The score mask excludes those extra entries.
+        pos = posbase + min(t, count - 1);
+        live = true;
+      }
       if constexpr (Group != 16) {
         bool any = false;
         for (int i = 0; i < queries; ++i)
@@ -604,6 +631,29 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
 #pragma unroll
         for (int i = 0; i < F::VL; ++i)
           s.data.input.k[t][lane + 32 * i] = (_Float16)k[i];
+      } else if (Packed4 && packed) {
+        uint32_t kw = 0, vw = 0;
+        float ks = 0, vs = 0;
+        if (live) {
+          int page = table[req * stride + pos / cache.page_size];
+          const uint8_t* slot = cache.at(page, kv, pos % cache.page_size);
+          const __half* scales =
+              reinterpret_cast<const __half*>(slot + F::SOff);
+          ks = __half2float(scales[lane / 16]) / 64.f;
+          vs = __half2float(scales[F::KS]) / 64.f;
+          kw = unpack_four_4bit(slot, lane);
+          vw = unpack_four_4bit(slot + F::VOff, lane);
+        }
+        // Transpose V in four planes and exchange the two eight-key
+        // halves on alternate groups of four rows to spread LDS traffic.
+        const int vcol = t ^ ((lane & 4) << 1);
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+          s.data.input.k[t][4 * lane + i] =
+              (_Float16)(float(int8_t(kw >> (8 * i))) * ks);
+          s.data.input.v[lane + 32 * i][vcol] =
+              (_Float16)(float(int8_t(vw >> (8 * i))) * vs);
+        }
       } else {
         float k[F::VL] = {}, v[F::VL] = {};
         if (live) {
@@ -739,8 +789,11 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
       H8 a = *reinterpret_cast<const H8*>(&s.prob[col][half * 8]);
       H8 b = {};
       const int dim = wave * F::Cols + d * 16 + col;
-      if (half * 8 < F::Tile && dim < F::D)
-        b = *reinterpret_cast<const H8*>(&s.data.input.v[dim][half * 8]);
+      if (half * 8 < F::Tile && dim < F::D) {
+        const int row = Packed4 && packed ? dim / 4 + 32 * (dim % 4) : dim;
+        const int off = Packed4 && packed ? (row & 4) << 1 : 0;
+        b = *reinterpret_cast<const H8*>(&s.data.input.v[row][half * 8 ^ off]);
+      }
 #pragma unroll
       for (int e = 0; e < 8; ++e) accum[d][e] *= s.rs[half * 8 + e];
       accum[d] =
