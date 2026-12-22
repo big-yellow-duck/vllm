@@ -64,6 +64,35 @@ def test_fractional_q4_embedding_and_linear(target, rows, n):
         torch.testing.assert_close(actual, expected, rtol=0.01, atol=0.002)
 
 
+@pytest.mark.skipif(not current_platform.is_rocm(), reason="Glimmer INT4 on ROCm")
+@pytest.mark.parametrize("k", [4096, 6656, 19968])
+def test_fractional_q4_activation_grid(k):
+    """Sample the exact activation grid through a packed identity projection."""
+    method = FractionalQ4LinearMethod(quantize_activations=True)
+    layer = torch.nn.Module()
+    with torch.device("cuda"):
+        method.create_weights(layer, k, [64], k, 64, torch.bfloat16)
+        layer.weight_packed.zero_()
+        layer.weight_offset.zero_()
+        layer.weight_scale.fill_(1)
+        rows = torch.arange(64)
+        columns = rows * (k - 1) // 63
+        layer.weight_packed[rows, columns // 2] = (1 << (4 * (columns % 2))).byte()
+        # Include ties on both sides of zero, an all-zero row, subnormal
+        # FP16 scales and a row with a maximum outside the projected columns.
+        x = torch.zeros(4, 2 * k, dtype=torch.bfloat16)[:, ::2]
+        x[0, columns] = (rows - 31.5).bfloat16()
+        x[0, -1] = 127
+        x[1] = x[0] * 2**-24
+        x[2, columns] = (rows / 128).bfloat16()
+        x[2, 1] = 1.25
+        scale = (x.float().abs().amax(1, keepdim=True) / 127).clamp_min(2**-24)
+        scale = scale.half().float()
+        q = (x.float() / scale).round().clamp(-127, 127)
+        expected = (q * scale).bfloat16()[:, columns]
+        torch.testing.assert_close(method.apply(layer, x), expected, rtol=0, atol=0)
+
+
 @pytest.mark.slow_test
 @pytest.mark.skipif(not current_platform.is_rocm(), reason="RDNA4 Octave")
 def test_glimmer_int4_octave_with_dflash2(vllm_runner):

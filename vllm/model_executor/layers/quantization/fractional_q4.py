@@ -22,7 +22,7 @@ from vllm.model_executor.layers.quantization import QuantizationMethods
 from vllm.model_executor.layers.quantization.base_config import QuantizationConfig
 from vllm.model_executor.layers.vocab_parallel_embedding import VocabParallelEmbedding
 from vllm.model_executor.utils import set_weight_attrs
-from vllm.triton_utils import tl, triton
+from vllm.triton_utils import tl, tldevice, triton
 
 
 class FractionalQ4Config(QuantizationConfig):
@@ -67,6 +67,22 @@ class FractionalQ4Config(QuantizationConfig):
         if isinstance(layer, (LinearBase, VocabParallelEmbedding)):
             return FractionalQ4LinearMethod(self.quantize_activations)
         return None
+
+
+@triton.jit
+def _fractional_q4_activations(X, Out, K: tl.constexpr, BLOCK: tl.constexpr):
+    idx = tl.arange(0, BLOCK)
+    offset = tl.program_id(0).to(tl.int64) * K + idx
+    x = tl.load(X + offset, idx < K, 0.0).to(tl.float32)
+    # Preserve torch.amax's NaN propagation across the whole row.
+    peak = tl.max(tl.where(x == x, tl.abs(x), float("inf")), axis=0)
+    # Glimmer rounds the scale to FP16 before rounding ties to even.
+    scale = tl.maximum(tl.div_rn(peak, 127.0), 2.0**-24).to(tl.float16).to(tl.float32)
+    q = tldevice.rint(tl.div_rn(x, scale))
+    values = tl.clamp(q, -127.0, 127.0) * scale
+    tl.store(
+        Out + offset, tl.where(scale == float("inf"), float("nan"), values), idx < K
+    )
 
 
 @triton.jit
@@ -153,16 +169,13 @@ class FractionalQ4LinearMethod(LinearMethodBase):
         out = torch.empty((*x.shape[:-1], n), device=x.device, dtype=x.dtype)
         if m == 0:
             return out
+        x = x.contiguous()
         if self.quantize_activations:
-            # Emulate the target's per-token symmetric INT8 grid. Round the
-            # scale to FP16 before quantization, as in qat_quantization_spec.json.
-            scale = (
-                (x.float().abs().amax(-1, keepdim=True) / 127)
-                .clamp(min=2**-24)
-                .half()
-                .float()
+            quantized = torch.empty_like(x)
+            _fractional_q4_activations[(m,)](
+                x, quantized, k, triton.next_power_of_2(k), num_warps=8
             )
-            x = ((x.float() / scale).round().clamp(-127, 127) * scale).bfloat16()
+            x = quantized
 
         # gfx1201 schedules for single-block verification and larger batches.
         bm = min(128, max(16, triton.next_power_of_2(m)))
@@ -174,7 +187,7 @@ class FractionalQ4LinearMethod(LinearMethodBase):
         elif bm == 32:
             bn, bk = 32, 128
         _fractional_q4_mm[(n // bn, triton.cdiv(m, bm))](
-            x.contiguous(),
+            x,
             layer.weight_packed,
             layer.weight_scale,
             layer.weight_offset,
