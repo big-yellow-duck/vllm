@@ -81,8 +81,8 @@ def recommend_splits(
                 target = 128 if capacity <= 2048 else 256
                 splits = min(_ceil2(target / tokens), _ceil2(capacity / 64))
                 return min(maximum, max(2, splits))
-            # Eight target positions or sixteen bidirectional draft positions
-            # share the unpacked tile. Aim for 1024 resident or queued waves.
+            # The target uses one wave per query with either tile width.
+            # Four draft queries share a wave. Aim for 1024 waves in total.
             tile = 8 if causal else 16
             waves = 8 if causal else 4
             blocks = math.ceil(tokens / tile) * kv_heads

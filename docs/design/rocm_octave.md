@@ -190,8 +190,10 @@ To add an architecture:
 For D128 `octave_k3v4` with 32 query heads, the two-KV-head target and
 eight-KV-head DFlash2 assistant use grouped WMMA verification. A target
 wave covers 16 heads of one query. A draft wave covers four queries with
-four heads each. Up to eight target positions or 16 draft positions share
-one unpacked K/V tile. When a tile crosses a request boundary, the kernel
+four heads each. Up to 16 positions share one unpacked K/V tile. For a
+full 16-position target block, eight waves load K and eight load V.
+Smaller batches or uneven grids use eight-position target tiles.
+When a tile crosses a request boundary, the kernel
 processes each consecutive run separately. Padding produces empty partials
 without a page lookup. The packed geometry path handles other formats and
 head counts, small draft batches and calls without split workspace.

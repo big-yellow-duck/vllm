@@ -341,22 +341,25 @@ __device__ __forceinline__ void verify_range(
   if (begin < end) {
     // Overlap global reads with the previous WMMA steps. Each wave that
     // handles more keys has fewer registers available for prefetching.
-    constexpr int Count = 8 / Waves;
-    constexpr int Ahead = Waves / 4;
-    struct Words {
-      uint32_t k, v;
-      _Float16 ks, vs;
+    constexpr int Count = 16 / Waves;
+    constexpr int Ahead = Waves >= 8 ? 2 : Waves / 4;
+    struct Word {
+      uint32_t codes;
+      _Float16 scale;
     };
     struct Block {
-      Words words[Count];
+      Word words[Count];
     };
-    // A lone wave loads half of each key per lane, then consumes the
-    // eight consecutive words directly in the query's fragment order.
+    // A 16-wave block assigns eight waves each to K and V. Smaller
+    // blocks load alternating K and V words in each lane.
+    auto value_word = [=](int j) {
+      return Waves == 16 ? wave >= 8 : j % 2 != 0;
+    };
     auto position = [=](int j) {
-      return Direct ? lane % 16 : tid / 16 + j * Waves * 2;
+      return Direct ? lane % 16 : (tid % 256) / 16 + (j / 2) * Waves * 2;
     };
     auto channel = [=](int j) {
-      return Direct ? (lane / 16) * 8 + j : lane % 16;
+      return Direct ? (lane / 16) * 8 + j / 2 : lane % 16;
     };
     auto read = [&](int pos) {
       Block block;
@@ -368,10 +371,10 @@ __device__ __forceinline__ void verify_range(
         const auto* slot = cache.at(page, kv, p & (cache.page_size - 1));
         const auto* scales =
             reinterpret_cast<const _Float16*>(slot + Layout::SOff);
-        block.words[j] = {
-            reinterpret_cast<const uint32_t*>(slot)[x],
-            reinterpret_cast<const uint32_t*>(slot + Layout::VOff)[x],
-            scales[x / 8], scales[2]};
+        const bool v = value_word(j);
+        const auto* codes = slot + (v ? Layout::VOff : 0);
+        block.words[j] = {reinterpret_cast<const uint32_t*>(codes)[x],
+                          scales[v ? 2 : x / 8]};
       }
       return block;
     };
@@ -386,20 +389,21 @@ __device__ __forceinline__ void verify_range(
 #pragma unroll
       for (int j = 0; j < Count; j++) {
         const int t = position(j), x = channel(j);
-        Words w = pending[0].words[j];
-        H8 k = dequantize(w.k, float(w.ks) / 64.f);
-        H8 v = dequantize(w.v, float(w.vs) / 64.f);
+        Word w = pending[0].words[j];
+        H8 data = dequantize(w.codes, float(w.scale) / 64.f);
         // Swizzle the two operands so adjacent lanes read distinct
         // 16-byte vectors from different LDS banks in both WMMAs.
-        if constexpr (Direct)
-          dot[0] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(
-              k, state.query[j], dot[0]);
-        else
-          tile[t * 16 + (x ^ t)] = k;
+        if (value_word(j)) {
 #pragma unroll
-        for (int i = 0; i < 8; i++) {
-          const int vector = x * 16 + ((i + 8 * (t / 8)) ^ x);
-          reinterpret_cast<_Float16*>(values)[vector * 8 + t % 8] = v[i];
+          for (int i = 0; i < 8; i++) {
+            const int vector = x * 16 + ((i + 8 * (t / 8)) ^ x);
+            reinterpret_cast<_Float16*>(values)[vector * 8 + t % 8] = data[i];
+          }
+        } else if constexpr (Direct) {
+          dot[0] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(
+              data, state.query[j / 2], dot[0]);
+        } else {
+          tile[t * 16 + (x ^ t)] = data;
         }
       }
       matrix_lds_barrier();
@@ -555,9 +559,14 @@ __global__ __launch_bounds__(Waves * 32) void prefill(
   }
   __shared__ H8 staged[1024];
   const H8* ptr = data + (int64_t(req - first_req) * 2 + kv) * capacity * 32;
+  // A fixed trip count lets the compiler issue all tile loads before
+  // waiting for the first one, without a per-lane bounds check.
+  constexpr int Threads = Waves * 32;
+  static_assert(1024 % Threads == 0);
   for (int pos = k0; pos < k1; pos += 32) {
 #pragma unroll
-    for (int i = tid; i < 1024; i += Waves * 32) staged[i] = ptr[pos * 32 + i];
+    for (int i = 0; i < 1024; i += Threads)
+      staged[tid + i] = ptr[pos * 32 + tid + i];
     matrix_lds_barrier();
     state.step<2, false>(staged, pos, begin, end, scale * Log2e);
     matrix_lds_barrier();

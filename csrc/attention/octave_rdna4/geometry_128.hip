@@ -24,11 +24,16 @@ int launch_grouped_decode(float* out, float* partials, Activation query,
           partials, reinterpret_cast<H8*>(rotated), cache, table, stride, map,
           lengths, tokens, scale);
     };
-    const bool direct = !cache.non_causal_lens && tokens < 8 * requests;
+    const bool direct = !cache.non_causal_lens && tokens < 8LL * requests;
+    // Prefer 16-position tiles when the grid fills a multiple of 32
+    // workgroups on gfx1201. Narrower tiles avoid underfilled tails.
+    const int64_t blocks = int64_t(requests) * cache.heads * splits;
     if (cache.non_causal_lens)
       run.template operator()<4, true>();
     else if (direct)
       run.template operator()<1>();
+    else if (tokens == 16LL * requests && blocks % 32 == 0)
+      run.template operator()<16>();
     else
       run.template operator()<8>();
     const int waves = std::min(8, (splits + 3) / 4);
