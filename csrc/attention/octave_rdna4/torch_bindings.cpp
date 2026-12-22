@@ -20,18 +20,20 @@ using at::Tensor;
 constexpr int kHeadDim = 256;
 
 Activation activation(const Tensor& tensor, at::Device device,
-                      at::ScalarType dtype) {
+                      at::ScalarType dtype, int dim = kHeadDim) {
   TORCH_CHECK_VALUE(
       tensor.is_cuda() && tensor.device() == device &&
           tensor.scalar_type() == dtype &&
           (dtype == at::kHalf || dtype == at::kBFloat16) && tensor.dim() == 3 &&
-          tensor.size(2) == kHeadDim && tensor.stride(2) == 1,
-      "Expected (tokens, heads, 256) FP16 or BF16 on one ROCm device");
+          tensor.size(2) == dim && tensor.stride(2) == 1,
+      "Expected (tokens, heads, head_dim) FP16 or BF16 on one ROCm device");
   return {tensor.const_data_ptr(), tensor.stride(0), tensor.stride(1)};
 }
 
-PagedCache paged_cache(const Tensor& tensor, at::Device device, int64_t fmt) {
-  const int slot_bytes = cache_slot_bytes(fmt);
+PagedCache paged_cache(const Tensor& tensor, at::Device device, int64_t fmt,
+                       int dim = kHeadDim) {
+  const int slot_bytes = dim == 128 ? geometry::Dense<128>::slot_bytes(fmt)
+                                    : cache_slot_bytes(fmt);
   TORCH_CHECK_VALUE(slot_bytes > 0, "Unsupported RDNA4 Octave format ", fmt);
   TORCH_CHECK_VALUE(
       tensor.device() == device && tensor.scalar_type() == at::kByte &&
@@ -60,9 +62,10 @@ T* vector_data(const Tensor& tensor, int64_t length, at::Device device) {
   return tensor.data_ptr<T>();
 }
 
-const uint32_t* sign_words(const Tensor& signs, at::Device device) {
+const uint32_t* sign_words(const Tensor& signs, at::Device device,
+                           int dim = kHeadDim) {
   return reinterpret_cast<const uint32_t*>(
-      vector_data<int32_t>(signs, kHeadDim / 32, device));
+      vector_data<int32_t>(signs, dim / 32, device));
 }
 
 const int32_t* int_rows(const Tensor& tensor, at::Device device,
@@ -109,11 +112,12 @@ AttentionInputs attention_inputs(const Tensor& out, const Tensor& query,
                                  const Tensor& cache, const Tensor& block_table,
                                  const std::optional<Tensor>& scratch,
                                  const Tensor& signs, int64_t splits,
-                                 int64_t fmt, int max_splits) {
+                                 int64_t fmt, int max_splits,
+                                 int dim = kHeadDim) {
   const auto device = query.device();
   const auto dtype = query.scalar_type();
-  const auto q = activation(query, device, dtype);
-  const auto pages = paged_cache(cache, device, fmt);
+  const auto q = activation(query, device, dtype, dim);
+  const auto pages = paged_cache(cache, device, fmt, dim);
   const auto tokens = query.size(0), heads = query.size(1);
   TORCH_CHECK_VALUE(heads > 0 && heads % pages.heads == 0 && splits >= 1 &&
                         splits <= max_splits,
@@ -122,14 +126,14 @@ AttentionInputs attention_inputs(const Tensor& out, const Tensor& query,
   float* partials = nullptr;
   if (splits > 1) {
     TORCH_CHECK_VALUE(scratch.has_value(), "Split attention requires scratch");
-    check_buffer(*scratch, {tokens, heads, splits, kHeadDim + 2}, at::kFloat,
+    check_buffer(*scratch, {tokens, heads, splits, dim + 2}, at::kFloat,
                  device);
     partials = scratch->data_ptr<float>();
   }
   return {q,
           pages,
           int_rows(block_table, device, "page table"),
-          sign_words(signs, device),
+          sign_words(signs, device, dim),
           out.data_ptr<float>(),
           partials,
           static_cast<int>(tokens),
@@ -138,10 +142,10 @@ AttentionInputs attention_inputs(const Tensor& out, const Tensor& query,
 }
 
 void check_chunk(const Tensor& key, const Tensor& value, const Tensor& table,
-                 const AttentionInputs& args, int64_t requests) {
+                 const AttentionInputs& args, int64_t requests,
+                 int dim = kHeadDim) {
   TORCH_CHECK_VALUE(
-      (key.sizes() ==
-       at::IntArrayRef{args.tokens, args.cache.heads, kHeadDim}) &&
+      (key.sizes() == at::IntArrayRef{args.tokens, args.cache.heads, dim}) &&
           value.sizes() == key.sizes(),
       "Expected one unquantized chunk K/V row per query");
   TORCH_CHECK_VALUE(
@@ -154,42 +158,80 @@ void check_launch(int status) {
               hipGetErrorString(static_cast<hipError_t>(status)));
 }
 
+int dense_dim(const Tensor& x, bool geometry) {
+  TORCH_CHECK_VALUE(
+      x.dim() == 3 && (x.size(2) == kHeadDim || (geometry && x.size(2) == 128)),
+      "Unsupported RDNA4 Octave head dimension");
+  return x.size(2);
+}
+
 void cache_store(const Tensor& key, const Tensor& value, const Tensor& cache,
                  const Tensor& slot_mapping, const Tensor& signs, int64_t fmt,
                  bool use_geometry) {
+  const int dim = dense_dim(key, use_geometry);
   const auto device = key.device();
   const auto dtype = key.scalar_type();
-  const auto k = activation(key, device, dtype),
-             v = activation(value, device, dtype);
-  const auto pages = paged_cache(cache, device, fmt);
+  const auto k = activation(key, device, dtype, dim),
+             v = activation(value, device, dtype, dim);
+  const auto pages = paged_cache(cache, device, fmt, dim);
   const auto tokens = slot_mapping.numel();
   TORCH_CHECK_VALUE(key.sizes() == value.sizes() &&
                         key.size(1) == pages.heads && tokens <= key.size(0),
                     "Cache head count or slot count does not match K/V");
   const c10::cuda::CUDAGuard guard(device);
-  const auto launch = use_geometry ? geometry::launch_store : launch_store;
-  check_launch(launch(k, v, pages,
-                      vector_data<int64_t>(slot_mapping, tokens, device),
-                      sign_words(signs, device), tokens, dtype == at::kBFloat16,
-                      fmt, c10::cuda::getCurrentCUDAStream().stream()));
+  const auto launch = dim == 128     ? geometry::Dense<128>::launch_store
+                      : use_geometry ? geometry::Dense<256>::launch_store
+                                     : launch_store;
+  check_launch(
+      launch(k, v, pages, vector_data<int64_t>(slot_mapping, tokens, device),
+             sign_words(signs, device, dim), tokens, dtype == at::kBFloat16,
+             fmt, c10::cuda::getCurrentCUDAStream().stream()));
 }
 
 void decode(const Tensor& out, const Tensor& query, const Tensor& cache,
             const Tensor& block_table, const Tensor& q_to_req,
             const Tensor& q_to_klen, const std::optional<Tensor>& scratch,
             const Tensor& signs, double scale, int64_t splits, int64_t fmt,
-            bool use_geometry) {
-  const auto x = attention_inputs(out, query, cache, block_table, scratch,
-                                  signs, splits, fmt, 256);
+            bool use_geometry, int64_t window,
+            const std::optional<Tensor>& non_causal_lens) {
+  const int dim = dense_dim(query, use_geometry);
+  TORCH_CHECK_VALUE(
+      window >= 0 && window <= INT32_MAX &&
+          (use_geometry || (!window && !non_causal_lens)),
+      "Windowed or non-causal attention requires geometry kernels");
+  auto x = attention_inputs(out, query, cache, block_table, scratch, signs,
+                            splits, fmt, 256, dim);
+  x.cache.window = window;
   const auto device = query.device();
   const c10::cuda::CUDAGuard guard(device);
-  const auto launch = use_geometry ? geometry::launch_decode : launch_decode;
+  if (non_causal_lens)
+    x.cache.non_causal_lens =
+        vector_data<int32_t>(*non_causal_lens, block_table.size(0), device);
+  const auto* map = vector_data<int32_t>(q_to_req, x.tokens, device);
+  const auto* lengths = vector_data<int32_t>(q_to_klen, x.tokens, device);
+  auto stream = c10::cuda::getCurrentCUDAStream().stream();
+  // The split pass reuses the aligned FP32 output for rotated queries.
+  const auto requests = block_table.size(0);
+  const bool grouped = non_causal_lens
+                           ? x.cache.heads == 8 && x.tokens >= 8 * requests
+                           : x.cache.heads == 2;
+  if (dim == 128 && fmt == 4 && x.heads == 32 && grouped && splits > 1 &&
+      x.tokens && requests && x.cache.page_size >= 16 &&
+      !(x.cache.page_size & (x.cache.page_size - 1)) &&
+      reinterpret_cast<uintptr_t>(x.out) % 16 == 0 && std::isfinite(scale) &&
+      scale > 0) {
+    check_launch(geometry::launch_grouped_decode(
+        x.out, x.partials, x.query, x.cache, x.table, block_table.stride(0),
+        map, lengths, x.signs, x.tokens, requests, splits, scale, x.dtype,
+        stream));
+    return;
+  }
+  const auto launch = dim == 128     ? geometry::Dense<128>::launch_decode
+                      : use_geometry ? geometry::Dense<256>::launch_decode
+                                     : launch_decode;
   check_launch(launch(x.out, x.partials, x.query, x.cache, x.table,
-                      block_table.stride(0),
-                      vector_data<int32_t>(q_to_req, x.tokens, device),
-                      vector_data<int32_t>(q_to_klen, x.tokens, device),
-                      x.signs, x.tokens, x.heads, splits, scale, x.dtype, fmt,
-                      c10::cuda::getCurrentCUDAStream().stream()));
+                      block_table.stride(0), map, lengths, x.signs, x.tokens,
+                      x.heads, splits, scale, x.dtype, fmt, stream));
 }
 
 void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
@@ -197,17 +239,51 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
              const Tensor& block_table, const Tensor& starts,
              const Tensor& lengths, const std::optional<Tensor>& scratch,
              const Tensor& signs, double scale, int64_t splits, int64_t fmt,
-             bool use_geometry) {
-  const auto x = attention_inputs(out, query, cache, block_table, scratch,
-                                  signs, splits, fmt, 256);
+             bool use_geometry, int64_t window, bool causal,
+             const std::optional<Tensor>& tiles) {
+  const int dim = dense_dim(query, use_geometry);
+  TORCH_CHECK_VALUE(
+      window >= 0 && window <= INT32_MAX &&
+          (use_geometry || (!window && causal)),
+      "Windowed or non-causal attention requires geometry kernels");
+  auto x = attention_inputs(out, query, cache, block_table, scratch, signs,
+                            splits, fmt, 256, dim);
+  x.cache.window = window;
   const auto device = query.device();
   const auto dtype = query.scalar_type();
-  const auto k = activation(key, device, dtype),
-             v = activation(value, device, dtype);
+  const auto k = activation(key, device, dtype, dim),
+             v = activation(value, device, dtype, dim);
   const auto requests = lengths.numel();
-  check_chunk(key, value, block_table, x, requests);
+  check_chunk(key, value, block_table, x, requests, dim);
   const c10::cuda::CUDAGuard guard(device);
-  const auto launch = use_geometry ? geometry::launch_prefill : launch_prefill;
+  if (tiles) {
+    TORCH_CHECK_VALUE(dim == 128 && fmt == 4 && x.heads == 32 &&
+                          x.cache.heads == 2 && splits == 1 && causal &&
+                          std::isfinite(scale) && scale > 0 &&
+                          tiles->dim() == 4,
+                      "Tiled prefill requires causal D128 K3V4 GQA16");
+    const int64_t buffers = tiles->size(0), capacity = tiles->size(2);
+    check_buffer(*tiles, {buffers, 2, capacity, 256}, at::kHalf, device);
+    TORCH_CHECK_VALUE(
+        buffers > 0 && buffers <= requests && capacity > 0 &&
+            capacity <= INT32_MAX && capacity % 32 == 0 &&
+            reinterpret_cast<uintptr_t>(tiles->data_ptr()) % 16 == 0,
+        "Expected aligned FP16 staging with a multiple of 32 keys");
+    if (x.tokens == 0) return;
+    check_launch(geometry::launch_tiled_prefill(
+        x.out, static_cast<_Float16*>(tiles->data_ptr()), x.query, k, v,
+        x.cache, x.table, block_table.stride(0),
+        vector_data<int32_t>(starts, requests + 1, device),
+        vector_data<int32_t>(lengths, requests, device), x.signs, requests,
+        x.tokens, buffers, capacity, scale, x.dtype,
+        c10::cuda::getCurrentCUDAStream().stream()));
+    return;
+  }
+  if (!causal)
+    x.cache.non_causal_lens = vector_data<int32_t>(lengths, requests, device);
+  const auto launch = dim == 128     ? geometry::Dense<128>::launch_prefill
+                      : use_geometry ? geometry::Dense<256>::launch_prefill
+                                     : launch_prefill;
   check_launch(launch(x.out, x.partials, x.query, k, v, x.cache, x.table,
                       block_table.stride(0),
                       vector_data<int32_t>(starts, requests + 1, device),
@@ -391,13 +467,15 @@ TORCH_LIBRARY_FRAGMENT(_C, ops) {
       "octave_rdna4_decode(Tensor(a!) out, Tensor query, Tensor cache, "
       "Tensor block_table, Tensor q_to_req, Tensor q_to_klen, "
       "Tensor(b!)? scratch, Tensor signs, float scale, int splits, int fmt, "
-      "bool use_geometry) -> ()");
+      "bool use_geometry, int window=0, Tensor? non_causal_lens=None) -> ()");
   ops.impl("octave_rdna4_decode", at::kCUDA, &decode);
   ops.def(
       "octave_rdna4_prefill(Tensor(a!) out, Tensor query, Tensor key, "
       "Tensor value, Tensor cache, Tensor block_table, Tensor starts, "
       "Tensor lengths, Tensor(b!)? scratch, Tensor signs, float scale, "
-      "int splits, int fmt, bool use_geometry) -> ()");
+      "int splits, int fmt, bool use_geometry, int window=0, bool causal=True, "
+      "Tensor(c!)? tiles=None) "
+      "-> ()");
   ops.impl("octave_rdna4_prefill", at::kCUDA, &prefill);
   ops.def(
       "octave_rdna4_prefill_expanded(Tensor(a!) out, Tensor query, Tensor key, "
