@@ -124,4 +124,22 @@ vllm serve <weight-only-nvfp4-checkpoint> \
 ```
 
 Set that key to `emulation` to use per-forward weight dequantization.
-MoE expert layers have their own backend selection.
+
+### NVFP4 MoE experts
+
+On the same GPU families, `--moe-backend auto` selects FlyDSL for eligible
+NVFP4 experts. Use `--moe-backend flydsl` to require this path. It reads
+packed checkpoint weights directly and uses BF16 activations for both
+projections. The kernel supports standard SwiGLU, up to 256 local experts,
+and top-k up to 8 without expert parallelism. Hidden and per-partition
+intermediate dimensions must be multiples of 16.
+
+For W4A4 checkpoints, this weight-only fallback skips activation rounding.
+With `VLLM_STRICT_QUANT_SCHEME=1` or per-token activation quantization,
+automatic selection skips the FlyDSL MoE backend for W4A4. W4A16 checkpoints
+remain eligible in strict mode.
+
+Token count selects one of six schedules tuned on `gfx1151` for hidden
+size 2048, intermediate size 512, 256 experts and top-8 routing. Larger
+batches build expert worklists on the GPU from the current routing IDs,
+so graph replay can use different expert assignments at the same shape.

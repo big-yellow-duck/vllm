@@ -1083,6 +1083,7 @@ steps:
       - tests/conftest.py
       - vllm/model_executor/kernels/linear/
       - vllm/model_executor/layers/fused_moe/experts/nvfp4_emulation_moe.py
+      - vllm/model_executor/layers/fused_moe/experts/rdna3_nvfp4/
       - vllm/model_executor/layers/fused_moe/oracle/nvfp4.py
       - vllm/model_executor/layers/fused_moe/utils.py
       - vllm/model_executor/layers/quantization/modelopt.py
@@ -1100,6 +1101,8 @@ steps:
         tests/kernels/quantization/test_nvfp4_emulation.py::test_nvfp4_moe_correctness
         tests/kernels/quantization/test_nvfp4_emulation.py::test_nvfp4_per_token_quant_dequant
         tests/kernels/quantization/test_nvfp4_emulation.py::test_modelopt_per_token_nvfp4_backend
+        tests/kernels/quantization/test_nvfp4_emulation.py::test_rdna_nvfp4_moe_selection
+        tests/kernels/quantization/test_nvfp4_emulation.py::test_rdna_nvfp4_moe_replay
 
 - label: ":nvidia: (DGX Spark) [Nightly] Kernels (sm_12x subset)"
   key: kernels-dgx-spark

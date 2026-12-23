@@ -55,6 +55,7 @@ class NvFp4MoeBackend(Enum):
     VLLM_CUTLASS = "VLLM_CUTLASS"
     MARLIN = "MARLIN"
     HUMMING = "HUMMING"
+    FLYDSL = "FLYDSL"
     EMULATION = "EMULATION"
     FLASHINFER_MOE_EP_CUTEDSL = "FLASHINFER_MOE_EP_CUTEDSL"
     # No compute backend: requantization sources only dequantize weights.
@@ -161,6 +162,12 @@ def backend_to_kernel_cls(
             HummingGroupedExperts,
             HummingIndexedExperts,
         ]
+    elif backend == NvFp4MoeBackend.FLYDSL:
+        from vllm.model_executor.layers.fused_moe.experts.rdna3_nvfp4.experts import (
+            Rdna3FlydslNvFp4Experts,
+        )
+
+        return [Rdna3FlydslNvFp4Experts]
     elif backend == NvFp4MoeBackend.EMULATION:
         from vllm.model_executor.layers.fused_moe.experts.nvfp4_emulation_moe import (
             Nvfp4QuantizationEmulationTritonExperts,
@@ -189,6 +196,7 @@ def map_nvfp4_backend(runner_backend: MoEBackend) -> NvFp4MoeBackend:
         "flashinfer_b12x": NvFp4MoeBackend.FLASHINFER_B12X,
         "marlin": NvFp4MoeBackend.MARLIN,
         "humming": NvFp4MoeBackend.HUMMING,
+        "flydsl": NvFp4MoeBackend.FLYDSL,
         "emulation": NvFp4MoeBackend.EMULATION,
     }
     if backend := mapping.get(runner_backend):
@@ -257,6 +265,7 @@ def select_nvfp4_moe_backend(
         NvFp4MoeBackend.FLASHINFER_CUTEDSL_BATCHED,
         NvFp4MoeBackend.FLASHINFER_CUTLASS,
         NvFp4MoeBackend.VLLM_CUTLASS,
+        NvFp4MoeBackend.FLYDSL,
         NvFp4MoeBackend.MARLIN,
         NvFp4MoeBackend.HUMMING,
         NvFp4MoeBackend.EMULATION,
@@ -494,6 +503,9 @@ def convert_to_nvfp4_moe_kernel_format(
             w2_scale_2=w2_scale_2,
             is_act_and_mul=is_act_and_mul,
         )
+    elif nvfp4_backend == NvFp4MoeBackend.FLYDSL:
+        # The kernel consumes checkpoint-order nibbles and K16 scales directly.
+        a13_scale = a2_scale = None
     elif nvfp4_backend == NvFp4MoeBackend.EMULATION:
         # Move the E2M1 lookup table to the device now, because
         # `.to(device)` is not allowed during CUDA graph capture.
@@ -568,7 +580,7 @@ def make_nvfp4_moe_quant_config(
             gemm1_beta=getattr(layer, "swiglu_beta", None),
             gemm1_clamp_limit=swiglu_limit,
         )
-    elif backend == NvFp4MoeBackend.MARLIN or (
+    elif backend in (NvFp4MoeBackend.MARLIN, NvFp4MoeBackend.FLYDSL) or (
         backend == NvFp4MoeBackend.B12X and use_a16
     ):
         return nvfp4_w4a16_moe_quant_config(
