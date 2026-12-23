@@ -1,0 +1,3 @@
+cache,backend,kv_tokens_estimate,requests,prompt_tokens,generated_tokens,drafts,proposed,accepted,draft_token_acceptance,mean_acceptance_length,cache_queries,cache_hits,hit_rate,preemptions
+bf16,TRITON_ATTN,192933,120,1342374,61440,26812,402180,34686,0.08624496494107116,2.2936744741160675,1342374,1021440,0.7609205780207304,0
+octave,ROCM_OCTAVE,726484,120,1342403,61440,26693,400395,34777,0.08685672898013212,2.302850934701982,1342403,1021440,0.7609041398149438,0
