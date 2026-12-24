@@ -1,15 +1,55 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import math
+
+import flydsl.compiler as flyc
 import flydsl.expr as fx
-from flydsl._mlir import ir
-from flydsl._mlir.dialects import llvm
+
+from vllm.model_executor.layers.fused_moe.activation import MoEActivation
+
+from .config import PALETTE_WORDS, SCALE_CODES
 
 
-def _silu(gate):
-    # vLLM's pointwise activation rounds SiLU before multiplying by up.
-    value = gate / (1.0 + fx.exp2(gate * -1.4426950408889634))
-    return value.to(fx.BFloat16).to(fx.Float32)
+def _expert_rows(packed, scales, expert):
+    # Widen before applying the expert stride, before any buffer descriptor
+    # is built. Offsets within the resulting matrices still fit in int32.
+    index64 = expert.to(fx.Int64)
+    weights = fx.slice(packed, (index64, None, None))
+    factors = fx.slice(scales, (index64, None, None))
+    return weights, factors
+
+
+def _softcap(x, beta):
+    # Compute beta * tanh(x / beta) without a tanhf libcall or exp overflow.
+    z = fx.absf(x) * (1.0 / beta)
+    decay = fx.exp2(z * (-2.0 * math.log2(math.e)))
+    capped = fx.copysign((1.0 - decay) / (1.0 + decay) * beta, x)
+    # Avoid cancellation near zero, where tanh(z) rounds to z in FP32.
+    return (z < 2.0**-12).select(x, capped)
+
+
+def _activate_and_mul(gate, up, act):
+    activation, beta, linear_beta = act
+    # Match vLLM's BF16 projection rounding.
+    gate = gate.to(fx.BFloat16).to(fx.Float32)
+    up = up.to(fx.BFloat16).to(fx.Float32)
+    if activation == MoEActivation.SITU.value:
+        # SiTU uses the original gate for sigmoid and rounds only the product.
+        sigmoid = 1.0 / (1.0 + fx.exp2(gate * -math.log2(math.e)))
+        if linear_beta > 0:
+            up = _softcap(up, linear_beta)
+        return (_softcap(gate, beta) * sigmoid * up).to(fx.BFloat16)
+    if activation == MoEActivation.SILU.value:
+        arg = gate
+    elif activation == MoEActivation.GELU_TANH.value:
+        # (1 + tanh(x)) / 2 = sigmoid(2x). Avoid a device tanhf libcall.
+        cube = gate * gate * gate
+        arg = (gate + cube * 0.044715) * math.sqrt(8.0 / math.pi)
+    else:
+        raise ValueError(f"Unsupported RDNA 3 NVFP4 MoE activation: {activation}")
+    value = gate / (1.0 + fx.exp2(arg * -math.log2(math.e)))
+    return (value.to(fx.BFloat16).to(fx.Float32) * up).to(fx.BFloat16)
 
 
 def _output_coordinates(rows, columns, threads):
@@ -55,20 +95,6 @@ def _decode_word(word, palette):
     return decoded.load().bitcast(fx.BFloat16)
 
 
-def _dot_bf16_pair(left, right, acc):
-    pair_type = ir.VectorType.get([2], fx.BFloat16.ir_type)
-    left = llvm.bitcast(pair_type, fx.Uint32(left).ir_value())
-    right = llvm.bitcast(pair_type, fx.Uint32(right).ir_value())
-    return fx.Float32(
-        fx.rocdl.fdot2_f32_bf16_(fx.Float32.ir_type, left, right, acc.ir_value())
-    )
-
-
-def _depth_lane(lane, lanes_per_column):
-    k_lane = lane % lanes_per_column
-    return k_lane
-
-
 def _write_palette(table, row, key, scale, factor):
     level = scale * factor
     values = fx.make_rmem_tensor(8, fx.BFloat16)
@@ -85,3 +111,49 @@ def _write_palette(table, row, key, scale, factor):
     rows = fx.flat_divide(table, (1, 1, 4))
     dest = fx.slice(rows, (0, 0, None, row, key, 0))
     fx.copy(fx.make_copy_atom(fx.UniversalCopy128b(), fx.Int32), registers, dest)
+
+
+@flyc.kernel
+def _palette_impl(
+    g1: fx.Tensor,
+    g2: fx.Tensor,
+    table: fx.Tensor,
+    routing: fx.Tensor,
+    E: fx.Constexpr,
+    BANKS: fx.Constexpr,
+    USE_COUNTS: fx.Constexpr,
+):
+    # Short direct batches own one bank per route, including duplicate IDs.
+    bank = fx.block_idx.x % BANKS
+    expert = routing[bank] if BANKS < E else bank
+    valid = (expert >= 0) & (expert < E)
+    if fx.const_expr(USE_COUNTS):
+        valid = routing[bank] > 0
+    if valid:
+        key = fx.thread_idx.x
+        factor = (fx.block_idx.x < BANKS).select(g1[expert], g2[expert])
+        _write_palette(table, fx.block_idx.x, key, _decode_e4m3_scale(key), factor)
+
+
+@flyc.jit
+def _launch_palette_impl(
+    g1: fx.Tensor,
+    g2: fx.Tensor,
+    table: fx.Tensor,
+    routing: fx.Tensor,
+    E: fx.Constexpr,
+    BANKS: fx.Constexpr,
+    USE_COUNTS: fx.Constexpr,
+    stream: fx.Stream,
+):
+    _palette_impl(g1, g2, table, routing, E, BANKS, USE_COUNTS).launch(
+        grid=(2 * BANKS, 1, 1), block=(SCALE_CODES, 1, 1), stream=stream
+    )
+
+
+def _lookup_palette(rows, load, bank, code):
+    key = fx.Int32(code) & 255
+    source = fx.slice(rows, (0, 0, None, bank, key, 0))
+    entry = fx.make_rmem_tensor(PALETTE_WORDS, fx.Int32)
+    fx.copy(load, source, entry)
+    return entry.load().bitcast(fx.Uint32)

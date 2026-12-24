@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
-from math import prod
-
 import torch
 
 import vllm.model_executor.layers.fused_moe.modular_kernel as mk
+from vllm.model_executor.kernels.rdna3_nvfp4 import rdna3_nvfp4_support
 from vllm.model_executor.layers.fused_moe.activation import MoEActivation
 from vllm.model_executor.layers.fused_moe.config import (
     FusedMoEConfig,
@@ -19,13 +18,13 @@ from vllm.model_executor.layers.quantization.utils.quant_utils import (
     kNvfp4Dynamic,
     kNvfp4Static,
 )
-from vllm.platforms import current_platform
 
-from .config import metadata_shapes, select_config
+from .config import situ_config_error
+from .workspace import workspace_plan
 
 
 class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
-    """Packed NVFP4 SwiGLU experts with BF16 activations and GPU routing."""
+    """Packed NVFP4 gated experts with BF16 activations and GPU routing."""
 
     @staticmethod
     def activation_format() -> mk.FusedMoEActivationFormat:
@@ -33,13 +32,7 @@ class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
 
     @staticmethod
     def _supports_current_device() -> bool:
-        if not current_platform.is_rocm():
-            return False
-        from vllm.model_executor.kernels.linear.nvfp4.rdna3_flydsl import (
-            Rdna3FlydslNvFp4LinearKernel,
-        )
-
-        return Rdna3FlydslNvFp4LinearKernel.is_supported()[0]
+        return rdna3_nvfp4_support()[0]
 
     @staticmethod
     def _supports_no_act_and_mul() -> bool:
@@ -47,7 +40,11 @@ class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
 
     @staticmethod
     def _supports_activation(activation: MoEActivation) -> bool:
-        return activation == MoEActivation.SILU
+        return activation in (
+            MoEActivation.SILU,
+            MoEActivation.GELU_TANH,
+            MoEActivation.SITU,
+        )
 
     @staticmethod
     def _supports_parallel_config(moe_parallel_config: FusedMoEParallelConfig) -> bool:
@@ -81,17 +78,16 @@ class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
             or moe_config.intermediate_size_per_partition % 16
         ):
             return False, "requires complete NVFP4 groups of 16"
-        if (
-            moe_config.num_local_experts
-            * moe_config.hidden_dim
-            * moe_config.intermediate_size_per_partition
-            >= 2**31
-        ):
-            return False, "requires signed 32-bit weight indices"
-        if moe_config.num_experts > 256 or moe_config.experts_per_token > 8:
-            return False, "supports at most 256 experts and top-k 8"
+        if moe_config.hidden_dim * moe_config.intermediate_size_per_partition >= 2**31:
+            return False, "requires signed 32-bit intra-expert indices"
         if moe_config.swiglu_alpha is not None or moe_config.swiglu_beta is not None:
-            return False, "requires standard SwiGLU"
+            return False, "does not support custom SwiGLU parameters"
+        if moe_config.activation == MoEActivation.SITU:
+            reason = situ_config_error(
+                moe_config.activation_situ_beta, moe_config.activation_situ_linear_beta
+            )
+            if reason:
+                return False, reason
         return mk.FusedMoEExperts.is_supported_config(
             cls, moe_config, weight_key, activation_key, activation_format
         )
@@ -110,12 +106,33 @@ class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
         expert_tokens_meta: mk.ExpertTokensMetadata | None,
         activation: MoEActivation,
     ) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
-        routes = M * topk
-        spec = metadata_shapes(routes, local_num_experts, select_config(M))
-        # The output can alias activated rows once down has consumed them.
-        # Keep the contributions and int32 worklists live through reduction.
-        elements = routes * K + 2 * sum(map(prod, spec.values()))
-        return (routes, N // 2), (elements,), (M, K)
+        plan = workspace_plan(M, topk, local_num_experts, K, N // 2)
+        # The output can alias the activated rows once down has consumed them.
+        return *plan.shapes, (M, K)
+
+    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
+        """Check both freshly loaded and restored checkpoint-order projections."""
+        e = self.moe_config.num_local_experts
+        h = self.moe_config.hidden_dim
+        i = self.moe_config.intermediate_size_per_partition
+        for name, rows, cols, scales, factors in (
+            ("w13", 2 * i, h, self.w1_scale, self.g1_alphas),
+            ("w2", h, i, self.w2_scale, self.g2_alphas),
+        ):
+            weight = getattr(layer, f"{name}_weight")
+            if (
+                weight.shape != (e, rows, cols // 2)
+                or weight.dtype != torch.uint8
+                or scales is None
+                or scales.shape != (e, rows, cols // 16)
+                or scales.dtype != torch.float8_e4m3fn
+                or factors is None
+                or factors.numel() != e
+                or factors.dtype != torch.float32
+            ):
+                raise ValueError(
+                    f"Invalid packed NVFP4 {name} weights or scales for FlyDSL"
+                )
 
     def apply(
         self,
@@ -155,4 +172,7 @@ class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
             output,
             workspace13,
             workspace2,
+            activation=activation,
+            situ_beta=self.activation_config.activation_situ_beta,
+            situ_linear_beta=self.activation_config.activation_situ_linear_beta,
         )

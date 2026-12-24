@@ -2,12 +2,11 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
 from functools import cache
-from importlib.metadata import PackageNotFoundError, version
 
 import torch
-from packaging.version import Version
 
 import vllm.envs as envs
+from vllm.model_executor.kernels.rdna3_nvfp4 import is_rdna3_device, rdna3_nvfp4_support
 from vllm.model_executor.layers.quantization.utils.nvfp4_emulation_utils import (
     ref_nvfp4_quant_dequant,
 )
@@ -29,14 +28,6 @@ from .rdna3.config import (
 )
 
 _SUPPORTED_ACTIVATION_DTYPES = (torch.bfloat16, torch.float16)
-
-
-@cache
-def _has_flydsl() -> bool:
-    try:
-        return Version(version("flydsl")) >= Version("0.4.1")
-    except PackageNotFoundError:
-        return False
 
 
 def prepare_nvfp4_weights(weight, scales, multiplier):
@@ -194,21 +185,13 @@ class Rdna3FlydslNvFp4LinearKernel(NvFp4LinearKernel):
 
     @staticmethod
     def is_supported_device() -> bool:
-        if not current_platform.is_rocm():
-            return False
-        from vllm.platforms.rocm import on_rdna3
-
-        return on_rdna3()
+        return is_rdna3_device()
 
     @classmethod
     def is_supported(
         cls, compute_capability: int | None = None
     ) -> tuple[bool, str | None]:
-        if not cls.is_supported_device():
-            return False, "FlyDSL NVFP4 requires ROCm on RDNA 3 or 3.5"
-        if not _has_flydsl():
-            return False, "FlyDSL NVFP4 requires flydsl >= 0.4.1"
-        return True, None
+        return rdna3_nvfp4_support()
 
     @classmethod
     def can_implement(cls, config: NvFp4LinearLayerConfig) -> tuple[bool, str | None]:

@@ -125,21 +125,40 @@ vllm serve <weight-only-nvfp4-checkpoint> \
 
 Set that key to `emulation` to use per-forward weight dequantization.
 
-### NVFP4 MoE experts
+### NVFP4 MoE experts on AMD RDNA 3 and 3.5
 
-On the same GPU families, `--moe-backend auto` selects FlyDSL for eligible
-NVFP4 experts. Use `--moe-backend flydsl` to require this path. It reads
-packed checkpoint weights directly and uses BF16 activations for both
-projections. The kernel supports standard SwiGLU, up to 256 local experts,
-and top-k up to 8 without expert parallelism. Hidden and per-partition
-intermediate dimensions must be multiples of 16.
+With ROCm on `gfx110x` or `gfx115x` and FlyDSL 0.4.1 or newer,
+`--moe-backend auto` selects FlyDSL for eligible NVFP4 experts.
+To require this backend, run:
+
+```bash
+vllm serve nvidia/Qwen3-30B-A3B-NVFP4 --dtype bfloat16 --moe-backend flydsl
+```
+
+The kernels read packed checkpoint weights directly. Both projections use
+BF16 activations. The gate/up kernel supports SiLU (SwiGLU), tanh-approximated
+GELU (GeGLU) and SiTU with separate gate and up halves. SiTU requires a
+positive finite `activation_situ_beta`. A positive `activation_situ_linear_beta`
+also soft-caps the up projection. An absent or nonpositive value leaves it
+unchanged. The kernel requires separate gate/up halves and a single expert rank.
+On gfx1151, Inkling 2 Mini converts its interleaved rows and scales at load
+time when explicitly launched with `--moe-backend flydsl`. Its MXFP8 layers
+stay on Triton. Inkling's `auto` setting keeps both formats on Triton.
+
+The hidden and per-partition intermediate dimensions must be multiples of 16.
+Each expert's packed gate/up projection must be smaller than 2 GiB.
+The combined weights can exceed 2 GiB because expert offsets use 64 bits.
+ModelOpt layers can also restore preprocessed FlyDSL weights.
 
 For W4A4 checkpoints, this weight-only fallback skips activation rounding.
 With `VLLM_STRICT_QUANT_SCHEME=1` or per-token activation quantization,
 automatic selection skips the FlyDSL MoE backend for W4A4. W4A16 checkpoints
 remain eligible in strict mode.
 
-Token count selects one of six schedules tuned on `gfx1151` for hidden
-size 2048, intermediate size 512, 256 experts and top-8 routing. Larger
-batches build expert worklists on the GPU from the current routing IDs,
-so graph replay can use different expert assignments at the same shape.
+The selector uses six schedules. On `gfx1151`, it matches the hidden and
+intermediate dimensions, expert count and top-k to a tuned configuration.
+The token count determines the schedule. Small batches can use different
+dot product layouts for gate/up and down. Large batches can choose the
+tile height of each projection independently. Other shapes and devices
+keep the default policy. The GPU rebuilds expert worklists from the current
+routing IDs, so graph replay can change expert assignments at a fixed shape.

@@ -6,28 +6,19 @@ import flydsl.expr as fx
 from flydsl._mlir import ir
 from flydsl._mlir.dialects import gpu
 
-from .common import _decode_word, _silu
-from .config import BLOCK, GATE_M, MMA, TAIL_ROWS, WAVE
+from .common import _activate_and_mul, _decode_word, _expert_rows
+from .config import BLOCK, DOWN, MMA, WAVE
 
 
-def _projection_rows(pair):
-    tile_rows = GATE_M if pair else BLOCK
-    return tile_rows
+def _row_waves(height):
+    """Number of wave groups along M. Two waves in each group cover N."""
+    groups = 4 if height == 128 else 2
+    return groups
 
 
 def _row_in_stage(thread, iteration, threads, steps):
     stage_row = thread // steps + iteration * (threads // steps)
     return stage_row
-
-
-def _palette_word(item, q):
-    palette_slot = item * 4 + q
-    return palette_slot
-
-
-def _active_wave(first, rows):
-    run_wave = first < rows
-    return run_wave
 
 
 @flyc.kernel
@@ -44,20 +35,21 @@ def _cooperative_impl(
     N: fx.Constexpr,
     K: fx.Constexpr,
     TOP_K: fx.Constexpr,
-    PAIR: fx.Constexpr,
-    TAIL: fx.Constexpr,
+    ACT: fx.Constexpr,
+    BM: fx.Constexpr,
     ALIGNED: fx.Constexpr,
 ):
+    PAIR = ACT != DOWN
     spaces = ir.ArrayAttr.get([ir.Attribute.parse("#gpu.address_space<workgroup>")])
 
     def sync():
         fx.barrier(address_spaces=spaces, scope=gpu.BarrierScope.Workgroup)
 
     # Stage one block of the packed checkpoint at a time.
-    BM = TAIL_ROWS if TAIL else _projection_rows(PAIR)
     BN = BLOCK
     BK = BLOCK
-    RW = 2
+    # Keep 32 rows per wave group on both 64- and 128-row tiles.
+    RW = _row_waves(BM)
     GN = 32
     CW = BN // GN
     NT = WAVE * RW * CW
@@ -76,7 +68,6 @@ def _cooperative_impl(
     n_offset = wave % CW * GN
     source_a = fx.rocdl.make_buffer_tensor(a, max_size=False) if ALIGNED else a
     a_groups = fx.flat_divide(source_a, (1, MMA))
-    groups = fx.flat_divide(packed, (1, 1, 8))
     palette_rows = fx.flat_divide(
         fx.rocdl.make_buffer_tensor(palette, max_size=False), (1, 1, 4)
     )
@@ -134,7 +125,7 @@ def _cooperative_impl(
     chunk = tid % STEPS
     row0 = tid // STEPS
 
-    def load_chunk(expert, stage):
+    def load_chunk(groups, scale_rows, stage):
         for plane in fx.range_constexpr(REPS):
             for j in fx.range_constexpr(B_LOADS):
                 offset = n_base + _row_in_stage(tid, j, NT, STEPS)
@@ -142,9 +133,9 @@ def _cooperative_impl(
                     offset = fx.min(offset, N - 1)
                 col = plane * N + offset
                 idx = plane * B_LOADS + j
-                source = fx.slice(groups, (0, 0, None, expert, col, stage))
+                source = fx.slice(groups, (0, None, col, stage))
                 fx.copy(load_w, source, fx.slice(b_dst, (None, idx)))
-                keys[idx] = scales[expert, col, stage]
+                keys[idx] = scale_rows[col, stage]
         for j in fx.range_constexpr(A_LOADS):
             src = fx.slice(a_groups, (0, None, a_rows[j], stage))
             gathered = fx.slice(a_dst, (None, j))
@@ -156,17 +147,17 @@ def _cooperative_impl(
             else:
                 fx.copy(load_a, src, gathered)
 
-    def fetch(expert, block):
+    def fetch(groups, scale_rows, block):
         stage = block * STEPS + chunk
         if fx.const_expr(K % BK == 0):
-            load_chunk(expert, stage)
+            load_chunk(groups, scale_rows, stage)
         else:
             # A partial K stage still has to reach both workgroup barriers.
             a_buffer.fill(0)
             b_buffer.fill(0)
             keys.fill(0)
             if stage < K // MMA:
-                load_chunk(expert, stage)
+                load_chunk(groups, scale_rows, stage)
 
     def lookup(expert):
         for item in fx.range_constexpr(B_LOADS * REPS):
@@ -183,7 +174,7 @@ def _cooperative_impl(
         for item in fx.range_constexpr(B_LOADS * REPS):
             cached = fx.make_rmem_tensor(4, fx.Int32)
             for q in fx.range_constexpr(4):
-                cached[q] = lookups[_palette_word(item, q)]
+                cached[q] = lookups[item * 4 + q]
             entry = cached.load().bitcast(fx.Uint32)
             for word in fx.range_constexpr(2):
                 vals = _decode_word(words[item * 2 + word], entry)
@@ -228,7 +219,9 @@ def _cooperative_impl(
                 a_rows[j] = position
         accum.fill(0)
         up_accum.fill(0)
-        fetch(expert, 0)
+        weight_rows, scale_rows = _expert_rows(packed, scales, expert)
+        groups = fx.flat_divide(weight_rows, (1, 8))
+        fetch(groups, scale_rows, 0)
         lookup(expert)
         # The next fetch uses private registers. Neither barrier has to
         # wait for unrelated global traffic to retire.
@@ -236,11 +229,11 @@ def _cooperative_impl(
             sync()
             stage_values()
             sync()
-            fetch(expert, block + 1)
+            fetch(groups, scale_rows, block + 1)
             # A wave-row can skip private WMMA operations. It still helps
             # the other waves fill LDS and must reach both barriers.
             if fx.const_expr(PAIR):
-                if _active_wave(m_offset, rows):
+                if m_offset < rows:
                     compute()
             else:
                 compute()
@@ -250,24 +243,49 @@ def _cooperative_impl(
         stage_values()
         sync()
         if fx.const_expr(PAIR):
-            if _active_wave(m_offset, rows):
+            if m_offset < rows:
                 compute()
         else:
             compute()
 
-        for element in fx.range_constexpr(ELEMENTS):
-            row = m_offset + fx.get_scalar(owned[element][0])
-            channel = n_base + n_offset + fx.get_scalar(owned[element][1])
-            if (row < rows) & (channel < N):
-                if fx.const_expr(PAIR):
-                    gate = values[element].to(fx.BFloat16).to(fx.Float32)
-                    up = up_values[element].to(fx.BFloat16).to(fx.Float32)
-                    output[first + row, channel] = (_silu(gate) * up).to(fx.BFloat16)
-                else:
-                    route = sorted_ids[first + row]
-                    output[route, channel] = (values[element] * weights[route]).to(
-                        fx.BFloat16
-                    )
+        if fx.const_expr(not PAIR and N % BN == 0):
+            # C owns the same rows in both 16-column panels. Read each
+            # route and coefficient once, before the masked stores.
+            PANELS = GN // MMA
+            PER_PANEL = ELEMENTS // PANELS
+            routes = fx.make_rmem_tensor(PER_PANEL, fx.Int32)
+            coefficients = fx.make_rmem_tensor(PER_PANEL, fx.Float32)
+            for i in fx.range_constexpr(PER_PANEL):
+                row = m_offset + fx.get_scalar(owned[i][0])
+                # A padded row may read the last valid route, never the next one.
+                route = sorted_ids[first + fx.min(rows - 1, row)]
+                routes[i] = route
+                coefficients[i] = weights[route]
+            for i in fx.range_constexpr(PER_PANEL):
+                row = m_offset + fx.get_scalar(owned[i][0])
+                if row < rows:
+                    route = routes[i]
+                    coefficient = coefficients[i]
+                    for panel in fx.range_constexpr(PANELS):
+                        element = i + panel * PER_PANEL
+                        channel = n_base + n_offset + fx.get_scalar(owned[element][1])
+                        output[route, channel] = (values[element] * coefficient).to(
+                            fx.BFloat16
+                        )
+        else:
+            for element in fx.range_constexpr(ELEMENTS):
+                row = m_offset + fx.get_scalar(owned[element][0])
+                channel = n_base + n_offset + fx.get_scalar(owned[element][1])
+                if (row < rows) & (channel < N):
+                    if fx.const_expr(PAIR):
+                        output[first + row, channel] = _activate_and_mul(
+                            values[element], up_values[element], ACT
+                        )
+                    else:
+                        route = sorted_ids[first + row]
+                        output[route, channel] = (values[element] * weights[route]).to(
+                            fx.BFloat16
+                        )
 
 
 @flyc.jit
@@ -284,14 +302,14 @@ def _launch_cooperative_impl(
     N: fx.Constexpr,
     K: fx.Constexpr,
     TOP_K: fx.Constexpr,
-    PAIR: fx.Constexpr,
-    TAIL: fx.Constexpr,
+    ACT: fx.Constexpr,
+    BM: fx.Constexpr,
     ALIGNED: fx.Constexpr,
     CAPACITY: fx.Constexpr,
     stream: fx.Stream,
 ):
     BN = BLOCK
-    WORKERS = 128
+    WORKERS = WAVE * _row_waves(BM) * (BN // 32)
     _cooperative_impl(
         a,
         packed,
@@ -305,8 +323,8 @@ def _launch_cooperative_impl(
         N,
         K,
         TOP_K,
-        PAIR,
-        TAIL,
+        ACT,
+        BM,
         ALIGNED,
     ).launch(
         grid=(CAPACITY * fx.ceildiv(N, BN), 1, 1), block=(WORKERS, 1, 1), stream=stream

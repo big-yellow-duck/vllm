@@ -6,39 +6,34 @@ import flydsl.expr as fx
 
 from .config import (
     BLOCK,
-    BLOCK_M,
     DOT_LIMIT,
-    DOT_ROWS,
-    GATE_M,
-    MMA,
+    MAX_LOCAL_ROUTES,
     TAIL_ROWS,
     THREADS,
     WAVE,
 )
 
-
-def _use_dot(rows):
-    use_dot = (rows > 0) & (rows <= DOT_LIMIT)
-    return use_dot
+ROW_BASE = 2 * MAX_LOCAL_ROUTES
+DOT_BASE = ROW_BASE * MAX_LOCAL_ROUTES
+SCAN_THREADS = 256
+SCAN_WAVES = SCAN_THREADS // WAVE
 
 
 def _dot_rows(rows):
-    return _use_dot(rows).select(rows, fx.Int32(0))
-
-
-def _pack_counts(size, wmma, dots):
-    packed_counts = size + wmma * 2048 + dots * 2097152
-    return packed_counts
-
-
-def _remainder(count, span):
-    last_rows = count % span
-    return last_rows
+    return (rows <= DOT_LIMIT).select(rows, fx.Int32(0))
 
 
 def _tail_rows(count, span):
-    last = _remainder(count, span)
+    last = count % span
     return (last <= TAIL_ROWS).select(last, fx.Int32(0))
+
+
+def _wave_sum(value, lane):
+    for j in fx.range_constexpr(WAVE.bit_length() - 1):
+        delta = 1 << j
+        other = fx.shuffle_up(value, delta, WAVE)
+        value = (lane >= delta).select(value + other, value)
+    return value
 
 
 @flyc.kernel
@@ -51,19 +46,27 @@ def _schedule_impl(
     R: fx.Constexpr,
     E: fx.Constexpr,
     BM: fx.Constexpr,
+    GATE_ROWS: fx.Constexpr,
     MIXED: fx.Constexpr,
 ):
-    # One workgroup sees all routes in a short Qwen4 step. Use the
-    # workgroup-local histogram to give each route a unique row.
+    # A workgroup-local histogram gives each route a unique row.
     tid = fx.thread_idx.x
     wave = tid // WAVE
     lane = tid % WAVE
     alloc = fx.SharedAllocator()
+    WAVES = (E + WAVE - 1) // WAVE
+    PADDED = WAVES * WAVE
     hist = (
-        alloc.allocate(fx.Array[fx.Int32, 256, 16]).peek().view(fx.make_layout(256, 1))
+        alloc.allocate(fx.Array[fx.Int32, PADDED, 16])
+        .peek()
+        .view(fx.make_layout(PADDED, 1))
     )
-    ends = alloc.allocate(fx.Array[fx.Int32, 8, 16]).peek().view(fx.make_layout(8, 1))
-    if tid < 256:
+    ends = (
+        alloc.allocate(fx.Array[fx.Int32, WAVES, 16])
+        .peek()
+        .view(fx.make_layout(WAVES, 1))
+    )
+    if tid < PADDED:
         hist[tid] = fx.Int32(0)
     fx.barrier()
     index = fx.Int32(-1)
@@ -76,52 +79,48 @@ def _schedule_impl(
             )
     fx.barrier()
 
-    # One Int32 carries up to 1024 rows, 319 WMMA tiles and 511 dot
-    # tiles. MEDIUM has no dot list and uses only the first two fields.
+    # Pack rows, WMMA tiles and dot tiles into 11, 10 and 10 bits.
+    # With fewer than 1024 experts, at least two of 1024 routes
+    # must share a tile. MEDIUM uses only the first two fields.
     size = fx.Int32(0)
     count = fx.Int32(0)
     inclusive = fx.Int32(0)
-    if tid < 256:
+    if tid < PADDED:
         size = hist[tid]
         count = fx.ceildiv(size, BM)
         dots = fx.Int32(0)
-        if fx.const_expr(BM == MMA):
+        if fx.const_expr(GATE_ROWS > 0):
             small = _dot_rows(size) if MIXED else size
             if fx.const_expr(MIXED):
                 count = fx.ceildiv(size - small, BM)
-            dots = fx.ceildiv(small, DOT_ROWS)
-        inclusive = _pack_counts(size, count, dots)
-        for j in fx.range_constexpr(5):
-            delta = 1 << j
-            other = fx.shuffle_up(inclusive, delta, WAVE)
-            if lane >= delta:
-                inclusive = inclusive + other
+            dots = fx.ceildiv(small, GATE_ROWS)
+        inclusive = _wave_sum(size + count * ROW_BASE + dots * DOT_BASE, lane)
         if lane == WAVE - 1:
             ends[wave] = inclusive
     fx.barrier()
-    if tid < 256:
+    if tid < PADDED:
         end = inclusive
         for previous in range(wave):
             end = end + ends[previous]
-        first_row = end % 2048 - size
-        first_tile = end // 2048 % 1024 - count
-        if fx.const_expr(BM == MMA):
-            ng = fx.ceildiv(_dot_rows(size) if MIXED else size, DOT_ROWS)
-            base = end // 2097152 - ng
+        first_row = end % ROW_BASE - size
+        first_tile = end // ROW_BASE % MAX_LOCAL_ROUTES - count
+        if fx.const_expr(GATE_ROWS > 0):
+            ng = fx.ceildiv(_dot_rows(size) if MIXED else size, GATE_ROWS)
+            base = end // DOT_BASE - ng
             for j in range(ng):
                 gate_tiles[base + j, 0] = tid
-                gate_tiles[base + j, 1] = first_row + j * DOT_ROWS
-                gate_tiles[base + j, 2] = fx.min(DOT_ROWS, size - j * DOT_ROWS)
+                gate_tiles[base + j, 1] = first_row + j * GATE_ROWS
+                gate_tiles[base + j, 2] = fx.min(GATE_ROWS, size - j * GATE_ROWS)
         hist[tid] = first_row
         for batch in range(count):
             tiles[first_tile + batch, 0] = tid
             tiles[first_tile + batch, 1] = first_row + batch * BM
             tiles[first_tile + batch, 2] = fx.min(BM, size - batch * BM)
-        if tid == 255:
+        if tid == PADDED - 1:
             total[0] = first_tile + count
-            total[1] = end % 2048
-            if fx.const_expr(BM == MMA):
-                total[2] = end // 2097152
+            total[1] = end % ROW_BASE
+            if fx.const_expr(GATE_ROWS > 0):
+                total[2] = end // DOT_BASE
     fx.barrier()
     if (index >= 0) & (index < E):
         sorted_ids[hist[index] + rank] = tid
@@ -137,13 +136,14 @@ def _launch_schedule_impl(
     R: fx.Constexpr,
     E: fx.Constexpr,
     BM: fx.Constexpr,
+    GATE_ROWS: fx.Constexpr,
     MIXED: fx.Constexpr,
     THREAD_COUNT: fx.Constexpr,
     stream: fx.Stream,
 ):
-    _schedule_impl(ids, sorted_ids, tiles, gate_tiles, total, R, E, BM, MIXED).launch(
-        grid=(1, 1, 1), block=(THREAD_COUNT, 1, 1), stream=stream
-    )
+    _schedule_impl(
+        ids, sorted_ids, tiles, gate_tiles, total, R, E, BM, GATE_ROWS, MIXED
+    ).launch(grid=(1, 1, 1), block=(THREAD_COUNT, 1, 1), stream=stream)
 
 
 @flyc.kernel
@@ -175,70 +175,88 @@ def _index_impl(
     tile_count: fx.Tensor,
     E: fx.Constexpr,
     BM: fx.Constexpr,
+    GATE_ROWS: fx.Constexpr,
     MIXED: fx.Constexpr,
 ):
-    expert = fx.block_idx.x * THREADS + fx.thread_idx.x
-    if expert < E:
-        start = fx.Int32(0)
-        first_tile = fx.Int32(0)
-        gate_base = fx.Int32(0)
-        down_light = fx.Int32(0)
-        for previous in range(expert):
-            rows = counts[previous]
-            start = start + rows
-            separate = fx.Int32(0)
-            if fx.const_expr(BM == BLOCK):
-                separate = _tail_rows(rows, BM)
-                gate_base = gate_base + fx.ceildiv(rows, GATE_M)
-                down_light = down_light + (separate > 0).select(
-                    fx.Int32(1), fx.Int32(0)
-                )
-            elif fx.const_expr(BM == MMA):
-                if fx.const_expr(MIXED):
-                    separate = _dot_rows(rows)
-                gate_base = gate_base + fx.ceildiv(
-                    separate if MIXED else rows, DOT_ROWS
-                )
-            first_tile = first_tile + fx.ceildiv(rows - separate, BM)
+    # One block scans successive tiles of experts. All lanes participate,
+    # including zero-count experts and padding in the last wave.
+    tid = fx.thread_idx.x
+    scratch = (
+        fx.SharedAllocator()
+        .allocate(fx.Array[fx.Int32, SCAN_WAVES, 16])
+        .peek()
+        .view(fx.make_layout(SCAN_WAVES, 1))
+    )
 
-        size = counts[expert]
-        # LONG peels the last 1..32 down rows. MIXED peels an entire
-        # expert of 1..4 rows and reuses its dot descriptor for down.
+    def _scan_tile(value, carry, scratch):
+        """Exclusive prefix per expert and cumulative count through this tile."""
+        lane = tid % WAVE
+        wave = tid // WAVE
+        inclusive = _wave_sum(value, lane)
+        if lane == WAVE - 1:
+            scratch[wave] = inclusive
+        fx.barrier()
+        if wave == 0:
+            subtotal = fx.Int32(0)
+            if lane < SCAN_WAVES:
+                subtotal = scratch[lane]
+            prefix = _wave_sum(subtotal, lane)
+            if lane < SCAN_WAVES:
+                scratch[lane] = prefix
+        fx.barrier()
+        offset = carry + inclusive - value
+        if wave > 0:
+            offset = offset + scratch[wave - 1]
+        total = carry + scratch[SCAN_WAVES - 1]
+        fx.barrier()
+        return offset, total
+
+    rows_total = fx.Int32(0)
+    tiles_total = fx.Int32(0)
+    gates_total = fx.Int32(0)
+    tails_total = fx.Int32(0)
+    for batch in range(fx.ceildiv(E, SCAN_THREADS)):
+        expert = batch * SCAN_THREADS + tid
+        size = fx.Int32(0)
+        if expert < E:
+            size = counts[expert]
         extra = fx.Int32(0)
         if fx.const_expr(BM == BLOCK):
             extra = _tail_rows(size, BM)
-            if extra > 0:
-                short_down[down_light, 0] = expert
-                short_down[down_light, 1] = start + size - extra
-                short_down[down_light, 2] = extra
         elif fx.const_expr(MIXED):
             extra = _dot_rows(size)
         num_tiles = fx.ceildiv(size - extra, BM)
-        if fx.const_expr(BM != BLOCK_M):
-            HEIGHT = GATE_M if BM == BLOCK else DOT_ROWS
-            ng = fx.ceildiv(extra if MIXED else size, HEIGHT)
+        start, rows_total = _scan_tile(size, rows_total, scratch)
+        first_tile, tiles_total = _scan_tile(num_tiles, tiles_total, scratch)
+        if fx.const_expr(BM == BLOCK):
+            has_tail = (extra > 0).select(fx.Int32(1), fx.Int32(0))
+            tail, tails_total = _scan_tile(has_tail, tails_total, scratch)
+            if extra > 0:
+                short_down[tail, 0] = expert
+                short_down[tail, 1] = start + size - extra
+                short_down[tail, 2] = extra
+        if fx.const_expr(GATE_ROWS > 0):
+            ng = fx.ceildiv(extra if MIXED else size, GATE_ROWS)
+            gate_base, gates_total = _scan_tile(ng, gates_total, scratch)
             for j in range(ng):
                 gate_tiles[gate_base + j, 0] = expert
-                gate_tiles[gate_base + j, 1] = start + j * HEIGHT
-                gate_tiles[gate_base + j, 2] = fx.min(size - j * HEIGHT, HEIGHT)
-        offsets[expert] = start
-        cursors[expert] = fx.Int32(0)
+                gate_tiles[gate_base + j, 1] = start + j * GATE_ROWS
+                gate_tiles[gate_base + j, 2] = fx.min(size - j * GATE_ROWS, GATE_ROWS)
+        if expert < E:
+            offsets[expert] = start
+            cursors[expert] = fx.Int32(0)
         for tile in range(num_tiles):
             local_start = tile * BM
             tiles[first_tile + tile, 0] = expert
             tiles[first_tile + tile, 1] = start + local_start
             tiles[first_tile + tile, 2] = fx.min(size - local_start, BM)
-        if expert == E - 1:
-            tile_count[0] = first_tile + num_tiles
-            # Exclusive row prefix plus this last count includes duplicates.
-            valid_routes = start + size
-            tile_count[1] = valid_routes
-            if fx.const_expr(BM != BLOCK_M):
-                tile_count[2] = gate_base + ng
-            if fx.const_expr(BM == BLOCK):
-                tile_count[3] = down_light + (extra > 0).select(
-                    fx.Int32(1), fx.Int32(0)
-                )
+    if tid == 0:
+        tile_count[0] = tiles_total
+        tile_count[1] = rows_total
+        if fx.const_expr(GATE_ROWS > 0):
+            tile_count[2] = gates_total
+        if fx.const_expr(BM == BLOCK):
+            tile_count[3] = tails_total
 
 
 @flyc.kernel
@@ -275,6 +293,7 @@ def _launch_worklist_impl(
     R: fx.Constexpr,
     E: fx.Constexpr,
     BM: fx.Constexpr,
+    GATE_ROWS: fx.Constexpr,
     MIXED: fx.Constexpr,
     stream: fx.Stream,
 ):
@@ -293,8 +312,9 @@ def _launch_worklist_impl(
         tile_count,
         E,
         BM,
+        GATE_ROWS,
         MIXED,
-    ).launch(grid=expert_grid, block=block, stream=stream)
+    ).launch(grid=(1, 1, 1), block=(SCAN_THREADS, 1, 1), stream=stream)
     _scatter_impl(ids, offsets, cursors, sorted_ids, R, E).launch(
         grid=route_grid, block=block, stream=stream
     )
