@@ -23,8 +23,8 @@ class ShapeConfig:
     mixed_rows: int = MMA
     # LONG can switch down to cooperative tiles before the gate.
     wave_gate_limit: int = 0
-    cooperative_rows: int = 128
-    # Maximum route count that keeps cooperative_rows; zero means 128 per expert.
+    # Maximum route count that keeps the 128-row cooperative gate; zero means
+    # 128 per expert.
     cooperative_route_limit: int = 0
     # LONG gate height above cooperative_route_limit.
     large_rows: int = 96
@@ -58,7 +58,7 @@ class ShapeConfig:
             if tokens <= self.wave_gate_limit:
                 return BLOCK_M
             limit = self.cooperative_route_limit or 128 * experts
-            return self.cooperative_rows if routes <= limit else self.large_rows
+            return 128 if routes <= limit else self.large_rows
         return 0
 
 
@@ -81,7 +81,6 @@ _GFX1151 = {
         (2, 8, 20, 96, 448),
         mixed_rows=BLOCK_M,
         wave_gate_limit=1280,
-        cooperative_rows=128,
         large_rows=128,
         gate_steps=1,
         down_steps=2,
@@ -91,7 +90,6 @@ _GFX1151 = {
         (3, 12, 63, 256, 1023),
         mixed_rows=BLOCK_M,
         wave_gate_limit=2304,
-        cooperative_rows=128,
         gate_steps=1,
         down_steps=2,
     ),
@@ -99,7 +97,6 @@ _GFX1151 = {
         (3, 12, 48, 96, 255),
         mixed_rows=BLOCK_M,
         wave_gate_limit=1280,
-        cooperative_rows=64,
         gate_steps=1,
         down_steps=1,
         batched_steps=1,
