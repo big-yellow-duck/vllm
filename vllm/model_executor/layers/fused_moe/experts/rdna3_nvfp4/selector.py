@@ -8,18 +8,18 @@ from .config import BLOCK, BLOCK_M, DOT_ROWS, MMA
 
 
 class Schedule(Enum):
-    DIRECT = auto()
     STRIPS = auto()
     BATCHED = auto()
     MIXED = auto()
-    MEDIUM = auto()
     LONG = auto()
 
 
 @dataclass(frozen=True)
 class ShapeConfig:
-    # Inclusive limits in Schedule order. Repeating a limit skips a schedule.
-    limits: tuple[int, int, int, int, int]
+    # limits[0] selects direct route-major block order inside STRIPS.
+    # limits[1:] are inclusive token limits for STRIPS, BATCHED and MIXED;
+    # later tokens use LONG.
+    limits: tuple[int, int, int, int]
     mixed_rows: int = MMA
     # LONG can switch down to cooperative tiles before the gate.
     wave_gate_limit: int = 0
@@ -34,16 +34,17 @@ class ShapeConfig:
     batched_steps: int = 4
 
     def schedule(self, tokens: int) -> Schedule:
-        for upper, schedule in zip(self.limits, Schedule):
+        for upper, schedule in zip(self.limits[1:], Schedule):
             if tokens <= upper:
                 return schedule
         return Schedule.LONG
 
+    def direct_order(self, tokens: int) -> bool:
+        return tokens <= self.limits[0]
+
     def block_rows(self, schedule: Schedule) -> int:
         if schedule is Schedule.LONG:
             return BLOCK
-        if schedule is Schedule.MEDIUM:
-            return BLOCK_M
         if schedule is Schedule.MIXED:
             return self.mixed_rows
         return MMA
@@ -62,23 +63,23 @@ class ShapeConfig:
         return 0
 
 
-_DEFAULT = ShapeConfig((3, 12, 128, 512, 1536))
+_DEFAULT = ShapeConfig((3, 12, 128, 1536))
 _GFX1151 = {
     # (hidden, intermediate, experts, top_k)
-    (2048, 512, 256, 2): ShapeConfig((3, 48, 128, 1024, 1536)),
+    (2048, 512, 256, 2): ShapeConfig((3, 48, 128, 1536)),
     (2048, 512, 256, 8): ShapeConfig(
-        (3, 12, 128, 512, 639),
+        (3, 12, 128, 639),
         mixed_rows=BLOCK_M,
         wave_gate_limit=2048,
         cooperative_route_limit=36608,
     ),
-    (2048, 512, 256, 16): ShapeConfig((3, 12, 96, 256, 1536)),
-    (2048, 512, 512, 8): ShapeConfig((3, 12, 128, 640, 1536)),
+    (2048, 512, 256, 16): ShapeConfig((3, 12, 96, 1536)),
+    (2048, 512, 512, 8): ShapeConfig((3, 12, 128, 1536)),
     (2048, 768, 128, 8): ShapeConfig(
-        (3, 12, 104, 256, 319), mixed_rows=BLOCK_M, wave_gate_limit=1280
+        (3, 12, 104, 319), mixed_rows=BLOCK_M, wave_gate_limit=1280
     ),
     (2304, 1152, 128, 8): ShapeConfig(
-        (2, 8, 20, 96, 448),
+        (2, 8, 20, 448),
         mixed_rows=BLOCK_M,
         wave_gate_limit=1280,
         large_rows=128,
@@ -87,14 +88,14 @@ _GFX1151 = {
         batched_steps=1,
     ),
     (2560, 640, 512, 10): ShapeConfig(
-        (3, 12, 63, 256, 1023),
+        (3, 12, 63, 1023),
         mixed_rows=BLOCK_M,
         wave_gate_limit=2304,
         gate_steps=1,
         down_steps=2,
     ),
     (2816, 704, 128, 8): ShapeConfig(
-        (3, 12, 48, 96, 255),
+        (3, 12, 48, 255),
         mixed_rows=BLOCK_M,
         wave_gate_limit=1280,
         gate_steps=1,

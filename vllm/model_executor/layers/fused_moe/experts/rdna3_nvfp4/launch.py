@@ -60,9 +60,9 @@ def moe_nvfp4(
     ids, weights = topk_ids.view(-1), topk_weights.view(-1)
     with torch.accelerator.device_index(x.device.index):
         stream = fx.Stream(torch.cuda.current_stream(x.device))
-        if schedule in (Schedule.DIRECT, Schedule.STRIPS):
+        if schedule is Schedule.STRIPS:
             banks = min(E, R)
-            strips = schedule is Schedule.STRIPS
+            strips = not plan.direct_order
             _launch_palette_impl(g1, g2, table, ids, E, banks, False, stream)
             _launch_direct_impl(
                 x,
@@ -229,6 +229,7 @@ def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
         )
     if schedule in (Schedule.BATCHED, Schedule.MIXED):
         dots = storage["light"] if schedule is Schedule.MIXED else storage["gate_tiles"]
+        stride = 16 if schedule is Schedule.MIXED and plan.routes > 5 * E else 0
         _launch_dot_gate_impl(
             x,
             w1,
@@ -245,6 +246,7 @@ def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
             plan.gate_dot,
             _aligned(x, w1, s1, 4),
             dots.shape[0],
+            stride,
             stream,
         )
 

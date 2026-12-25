@@ -33,15 +33,13 @@ def _use_local_schedule(routes: int, experts: int, schedule: Schedule) -> bool:
 def _metadata_shapes(
     routes: int, experts: int, schedule: Schedule, rows: int, gate_rows: int
 ) -> dict[str, tuple[int, ...]]:
-    if schedule in (Schedule.DIRECT, Schedule.STRIPS):
+    if schedule is Schedule.STRIPS:
         return {"palette": (2 * min(experts, routes), SCALE_CODES, PALETTE_WORDS)}
 
     def descriptors(rows: int) -> tuple[int, int]:
         return (_tile_capacity(routes, experts, rows), 3)
 
-    counters = (
-        4 if schedule is Schedule.LONG else 2 if schedule is Schedule.MEDIUM else 3
-    )
+    counters = 4 if schedule is Schedule.LONG else 3
     # Place the 128-bit palette first to keep it aligned.
     spec = {
         "palette": (2 * experts, SCALE_CODES, PALETTE_WORDS),
@@ -63,6 +61,7 @@ def _metadata_shapes(
 @dataclass(frozen=True)
 class WorkspacePlan:
     schedule: Schedule
+    direct_order: bool
     rows: int
     gate_rows: int
     gate_dot: tuple[int, int]
@@ -125,6 +124,7 @@ def _workspace_plan(
         )
     config = select_config(hidden, intermediate, experts, topk, gfx1151)
     schedule = config.schedule(tokens)
+    direct_order = schedule is Schedule.STRIPS and config.direct_order(tokens)
     gate_steps = (
         config.batched_steps if schedule is Schedule.BATCHED else config.gate_steps
     )
@@ -133,6 +133,7 @@ def _workspace_plan(
     shapes = _metadata_shapes(routes, experts, schedule, rows, gate_rows)
     return WorkspacePlan(
         schedule=schedule,
+        direct_order=direct_order,
         rows=rows,
         gate_rows=gate_rows,
         gate_dot=dot_layout(hidden, True, gate_steps),

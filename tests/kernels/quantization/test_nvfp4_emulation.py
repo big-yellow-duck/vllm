@@ -981,6 +981,11 @@ def test_rdna_nvfp4_moe_shape_selection():
     tuned = select_config(*shape, gfx1151=True)
     fallback = select_config(*shape, gfx1151=False)
     assert tuned.schedule(128) is Schedule.MIXED
+    assert tuned.schedule(288) is Schedule.MIXED
+    assert tuned.schedule(320) is Schedule.LONG
+    assert tuned.schedule(3) is Schedule.STRIPS
+    assert tuned.direct_order(3)
+    assert not tuned.direct_order(4)
     assert tuned.block_rows(Schedule.MIXED) == 48
     assert fallback.schedule(128) is Schedule.BATCHED
     assert fallback.block_rows(Schedule.MIXED) == 16

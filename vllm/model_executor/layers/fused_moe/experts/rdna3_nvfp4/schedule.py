@@ -81,7 +81,8 @@ def _schedule_impl(
 
     # Pack rows, WMMA tiles and dot tiles into 11, 10 and 10 bits.
     # With fewer than 1024 experts, at least two of 1024 routes
-    # must share a tile. MEDIUM uses only the first two fields.
+    # must share a tile. A gate without a descriptor list uses only the first
+    # two fields.
     size = fx.Int32(0)
     count = fx.Int32(0)
     inclusive = fx.Int32(0)

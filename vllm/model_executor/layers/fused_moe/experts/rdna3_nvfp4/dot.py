@@ -93,6 +93,7 @@ def _dot_impl(
     ALIGNED: fx.Constexpr,
     STRIPS: fx.Constexpr,
     GROUPED: fx.Constexpr,
+    TILE_STRIDE: fx.Constexpr,
     R: fx.Constexpr,
     E: fx.Constexpr,
 ):
@@ -196,9 +197,14 @@ def _dot_impl(
 
     if fx.const_expr(GROUPED):
         _, tiles, total = routing
-        if tile < total[0]:
-            expert = tiles[tile, 0]
-            project(expert, expert, tiles[tile, 1], tiles[tile, 2], output)
+        if fx.const_expr(TILE_STRIDE > 0):
+            for work in range(tile, total[0], TILE_STRIDE):
+                expert = tiles[work, 0]
+                project(expert, expert, tiles[work, 1], tiles[work, 2], output)
+        else:
+            if tile < total[0]:
+                expert = tiles[tile, 0]
+                project(expert, expert, tiles[tile, 1], tiles[tile, 2], output)
     else:
         ids, _ = routing
         expert = ids[tile]
@@ -242,6 +248,7 @@ def _launch_direct_impl(
         ALIGNED,
         STRIPS,
         False,
+        0,
         R,
         E,
     ).launch(
@@ -268,9 +275,11 @@ def _launch_dot_gate_impl(
     LAYOUT: fx.Constexpr,
     ALIGNED: fx.Constexpr,
     CAPACITY: fx.Constexpr,
+    TILE_STRIDE: fx.Constexpr,
     stream: fx.Stream,
 ):
     _, SUB = LAYOUT
+    grid_tiles = CAPACITY if TILE_STRIDE == 0 else TILE_STRIDE
     _dot_impl(
         a,
         packed,
@@ -286,10 +295,11 @@ def _launch_dot_gate_impl(
         ALIGNED,
         False,
         True,
+        TILE_STRIDE,
         0,
         0,
     ).launch(
-        grid=(CAPACITY * fx.ceildiv(N, WAVE // SUB), 1, 1),
+        grid=(grid_tiles * fx.ceildiv(N, WAVE // SUB), 1, 1),
         block=(WAVE, 1, 1),
         stream=stream,
     )
