@@ -80,6 +80,37 @@ kernels:
 - If the backend has a kernel but it cannot run on the device or implement the
   layer, startup fails.
 
+## FP8 weight-only linear layers on gfx1151
+
+The ROCm W8A16 selector can use FlyDSL for dense E4M3FN projections with
+BF16 inputs and outputs. Install the optional kernel package from a local
+FlyDSL layout notes checkout into the vLLM environment. For sibling checkouts
+run this from the vLLM root with the ROCm build of PyTorch already installed.
+
+```bash
+uv pip install --no-deps ../flydsl-layout-notes/experiments/fp8-w8a16-rdna3/adaptive
+```
+
+This path requires FlyDSL 0.4.1 or newer. With automatic backend selection,
+`Rdna3FlydslW8A16Fp8LinearKernel` handles the shapes in
+`flydsl_w8a16.SUPPORTED_SHAPES`. Other tensor- or channel-scaled shapes keep
+the Torch fallback. Use
+`VLLM_DISABLED_KERNELS=Rdna3FlydslW8A16Fp8LinearKernel` to compare the
+same W8A16 model with Torch. Forcing `flydsl` for `w8a16_fp8` requires every
+such layer to be supported.
+
+The loader packs one byte per weight and keeps a single multiplier when
+all channels share it. Fused projections with distinct shard scales keep
+one multiplier per output channel. Each call selects a tile using the
+flattened token count, accumulates in FP32 and applies the scale before
+writing BF16. Prefills longer than 8,192 rows use multiple launches into
+one output tensor to keep offsets within the signed 32-bit buffer limit.
+Block scales along K and routed experts use separate kernels.
+
+Use a weight-only checkpoint, for example a compressed-tensors FP8
+configuration with `input_activations` set to `null`, or a ModelOpt
+`W8A16_FP8` layer. Installing the package leaves W8A8 recipes unchanged.
+
 ## NVFP4 on RDNA 3 and RDNA 3.5
 
 On ROCm, dense NVFP4 layers use the RDNA 3 selector for `gfx110x` and the

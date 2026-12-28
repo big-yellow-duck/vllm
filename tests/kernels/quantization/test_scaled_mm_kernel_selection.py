@@ -18,6 +18,7 @@ from vllm.config import KernelConfig, VllmConfig, set_current_vllm_config
 from vllm.model_executor.kernels.linear import (
     _POSSIBLE_KERNELS,
     _POSSIBLE_NVFP4_KERNELS,
+    _POSSIBLE_WFP8A16_KERNELS,
     AiterInt8LinearKernel,
     ChannelWiseTorchFp8LinearKernel,
     CPUInt8LinearKernel,
@@ -29,6 +30,8 @@ from vllm.model_executor.kernels.linear import (
     Int8LinearKernel,
     Int8LinearLayerConfig,
     PerTensorTorchFp8LinearKernel,
+    Rdna3FlydslNvFp4LinearKernel,
+    Rdna3FlydslW8A16Fp8LinearKernel,
     RowWiseTorchFp8LinearKernel,
     TritonInt8LinearKernel,
     XPUFp8BlockLinearKernel,
@@ -78,6 +81,22 @@ def test_auto_linear_backend_is_unchanged_without_overrides():
                 _resolve_backend_kernels(kernels, "test", quantization=quantization)
                 is kernels
             )
+
+
+def test_flydsl_backend_filters_both_rocm_weight_only_formats():
+    """Mixed models must honor the FlyDSL override on both projection types."""
+    config = VllmConfig(kernel_config=KernelConfig(linear_backend="flydsl"))
+    with set_current_vllm_config(config):
+        assert _resolve_backend_kernels(
+            _POSSIBLE_WFP8A16_KERNELS[PlatformEnum.ROCM],
+            "FP8",
+            quantization="w8a16_fp8",
+        ) == [Rdna3FlydslW8A16Fp8LinearKernel]
+        assert _resolve_backend_kernels(
+            _POSSIBLE_NVFP4_KERNELS[PlatformEnum.ROCM],
+            "NVFP4",
+            quantization="nvfp4_w4a16",
+        ) == [Rdna3FlydslNvFp4LinearKernel]
 
 
 def test_linear_backend_override_is_quantization_specific():

@@ -453,6 +453,33 @@ def test_online_nvfp4_weight_only_shorthand_is_linear_only() -> None:
 
 
 @pytest.mark.skipif(
+    not linear_kernels.Rdna3FlydslW8A16Fp8LinearKernel.is_supported()[0],
+    reason="Requires the gfx1151 FlyDSL weight-only kernel.",
+)
+@override_parallel_groups(SingleRankGroup())
+def test_online_gfx1151_fp8_weight_only_linear(default_vllm_config) -> None:
+    """The online loader hands a transposed weight to the W8A16 kernel."""
+    default_vllm_config.model_config = ModelConfig(dtype="bfloat16")
+    config = OnlineQuantizationConfig(
+        QuantizationConfigArgs(
+            linear=QuantSpec(weight=kFp8StaticChannelSym, activation=None)
+        )
+    )
+    n, k = 2816, 2112
+    torch.manual_seed(0)
+    with torch.device("cuda"), set_default_torch_dtype(torch.bfloat16):
+        layer = ReplicatedLinear(k, n, bias=False, quant_config=config, prefix="linear")
+        weight = torch.randn(n, k)
+        layer.weight.weight_loader(layer.weight, weight)
+        x = torch.randn(16, k)
+        output, _ = layer(x)
+    assert layer.weight.nbytes == n * k
+    codes, scales = _quantize_linear(weight, "per_channel", False)
+    reference = (x.float() @ codes.float().t()) * scales.reshape(n)
+    torch.testing.assert_close(output.float(), reference, atol=1e-4, rtol=4e-3)
+
+
+@pytest.mark.skipif(
     not is_fp4_marlin_supported(), reason="No NVFP4 W4A16 kernel on this platform."
 )
 @pytest.mark.skip_global_cleanup

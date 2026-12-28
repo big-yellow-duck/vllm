@@ -562,6 +562,8 @@ class Fp8PtpcOnlineLinearMethod(OnlineLinearBase):
         qweight = _fp8_quant_per_channel(weight, weight_scale)
 
         replace_parameter(layer, "weight", qweight.t())
+        # Like the per-tensor loader, pass the (K, N) axes to the kernel.
+        layer.processed_weight_dims = (0, 1)
         replace_parameter(layer, "weight_scale", weight_scale)
 
         self.fp8_linear.process_weights_after_loading(layer)

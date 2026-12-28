@@ -67,6 +67,9 @@ from vllm.model_executor.kernels.linear.fp8.pytorch import (
     RowWiseTorchFp8LinearKernel,
     TorchW8A16Fp8LinearKernel,
 )
+from vllm.model_executor.kernels.linear.fp8.rdna3_flydsl import (
+    Rdna3FlydslW8A16Fp8LinearKernel,
+)
 from vllm.model_executor.kernels.linear.fp8.rocm import (
     ROCmFp8LinearKernel,
 )
@@ -417,7 +420,6 @@ _LINEAR_BACKEND_KERNEL_MAP: dict[str, set[type[LinearKernel]]] = {
         AiterTritonMxfp8LinearKernel,
         AiterMxfp4LinearKernel,
     },
-    "flydsl": {Rdna3FlydslNvFp4LinearKernel},
     "machete": {
         MacheteLinearKernel,
     },
@@ -428,6 +430,8 @@ _LINEAR_BACKEND_KERNEL_MAP: dict[str, set[type[LinearKernel]]] = {
         ConchLinearKernel,
     },
     "flydsl": {
+        Rdna3FlydslNvFp4LinearKernel,
+        Rdna3FlydslW8A16Fp8LinearKernel,
         Rdna4Mxfp4LinearKernel,
     },
     "emulation": {
@@ -587,6 +591,7 @@ _POSSIBLE_WFP8A16_KERNELS: dict[PlatformEnum, list[type[Fp8LinearKernel]]] = {
         MarlinFp8LinearKernel,
     ],
     PlatformEnum.ROCM: [
+        Rdna3FlydslW8A16Fp8LinearKernel,
         TorchW8A16Fp8LinearKernel,
     ],
     PlatformEnum.CPU: [
@@ -1602,6 +1607,7 @@ __all__ = [
     "CutlassInt8LinearKernel",
     "FlashInferFp8LinearKernel",
     "ChannelWiseTorchFp8LinearKernel",
+    "Rdna3FlydslW8A16Fp8LinearKernel",
     "TorchW8A16Fp8LinearKernel",
     "PerTensorTorchFp8LinearKernel",
     "RowWiseTorchFp8LinearKernel",
