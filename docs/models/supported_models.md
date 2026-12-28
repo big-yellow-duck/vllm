@@ -821,7 +821,9 @@ Some models are supported only via the [Transformers modeling backend](#transfor
     LoRA and `--enable-return-routed-experts` are not supported on ROCm.
     On gfx1151, Inkling 2 Mini uses Triton by default. With FlyDSL 0.4.1 or newer,
     `--moe-backend flydsl` runs its NVFP4 SiTU experts on a single GPU with
-    BF16 activations. MXFP8 experts continue to use Triton.
+    BF16 activations. MXFP8 experts continue to use Triton. See the
+    [RDNA 3 and 3.5 NVFP4 MoE kernel guide](../features/quantization/kernels.md#nvfp4-moe-experts-on-amd-rdna-3-and-35)
+    for activation requirements and schedule selection.
     MXFP8 experts quantize their activations on CDNA3 and CDNA4 (W8A8).
     NVFP4 experts and all RDNA experts default to BF16 activations (W4A16/W8A16).
     For Triton, override this with

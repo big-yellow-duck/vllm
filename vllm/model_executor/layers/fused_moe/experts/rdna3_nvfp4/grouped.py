@@ -4,8 +4,18 @@
 import flydsl.compiler as flyc
 import flydsl.expr as fx
 
-from .common import _activate_and_mul, _decode_word, _expert_rows, _lookup_palette
-from .config import BLOCK_M, DOWN, MMA, WAVE, wave_layout
+from .common import (
+    _activate_and_mul,
+    _allocate_palette,
+    _channel,
+    _decode_word,
+    _expert_rows,
+    _fragments,
+    _lookup_palette,
+    _stage_palette,
+    _write_panel,
+)
+from .config import BLOCK_M, DLC, DOWN, MMA, WAVE, wave_layout
 
 
 @flyc.kernel
@@ -28,14 +38,19 @@ def _wave_impl(
     ROWS: fx.Constexpr,
     JOIN: fx.Constexpr,
     REBASE: fx.Constexpr,
+    LAYOUT: fx.Constexpr,
 ):
+    DUAL, STREAM_WEIGHTS, WAVES, UNROLL_FULL, STAGGER_K, TRANSPOSE = LAYOUT
     PAIR = ACT != DOWN
     # K group j spans 16 activations, eight checkpoint bytes and one scale.
     source_a = fx.rocdl.make_buffer_tensor(a, max_size=False) if ALIGNED else a
     a_groups = fx.flat_divide(source_a, (1, MMA))
-    # The 768-wide down projection spilled registers with eight K16
-    # groups per lane and three live row bands. Keep the half-wave exchange.
-    if fx.const_expr(ROWS == BLOCK_M and not PAIR and K == 768):
+    if fx.const_expr(DUAL):
+        # Each half-wave owns a separate panel across the whole K window.
+        steps, halves = wave_layout(K)
+        STEPS, HALVES = steps * halves, 1
+    elif fx.const_expr(ROWS == BLOCK_M and not PAIR and K == 768):
+        # Limit register pressure with three live row bands.
         STEPS, HALVES = 4, 2
     else:
         STEPS, HALVES = wave_layout(K)
@@ -55,37 +70,34 @@ def _wave_impl(
         fx.rocdl.BufferCopy128b(0) if ALIGNED else fx.UniversalCopy16b(), fx.BFloat16
     )
     load_w = fx.make_copy_atom(
-        fx.rocdl.BufferCopy128b(0) if WIDE else fx.UniversalCopy8b(), fx.Uint8
+        fx.rocdl.BufferCopy128b(DLC if STREAM_WEIGHTS else 0)
+        if WIDE
+        else fx.UniversalCopy8b(),
+        fx.Uint8,
     )
-    scale_copy = fx.rocdl.BufferCopy64b if STEPS == 8 else fx.rocdl.BufferCopy32b
+    if fx.const_expr(STEPS == 16):
+        scale_copy = fx.rocdl.BufferCopy128b
+    else:
+        scale_copy = fx.rocdl.BufferCopy64b if STEPS == 8 else fx.rocdl.BufferCopy32b
     load_s = fx.make_copy_atom(
         scale_copy(0) if WIDE else fx.UniversalCopy8b(), fx.Uint8
     )
-    lane = fx.thread_idx.x
-    tile = fx.block_idx.x // (N // MMA)
-    n_base = (fx.block_idx.x % (N // MMA)) * MMA
+    lane = fx.thread_idx.x % WAVE if WAVES > 1 else fx.thread_idx.x
+    panel = fx.block_idx.x
+    if fx.const_expr(WAVES > 1):
+        panel = panel * WAVES + fx.thread_idx.x // WAVE
+    span = 2 * MMA if DUAL and not PAIR else MMA
+    tile = panel // (N // span)
+    n_base = (panel % (N // span)) * span
 
-    def project(height, expert, first, rows, output):
+    def project(height, expert, first, rows, output, staged):
         # The shape model determines fragment ownership. Its storage is never read.
         FOLD = height // MMA
         BM = MMA * FOLD
-        model = fx.make_view(fx.get_iter(a), fx.make_layout((BM, MMA), (MMA, 1)))
-        right = fx.make_view(fx.get_iter(a), fx.make_layout((MMA, MMA), (MMA, 1)))
-        atom = fx.make_mma_atom(fx.rocdl.WMMA(MMA, MMA, MMA, fx.BFloat16, fx.Float32))
-        mma = fx.make_tiled_mma(atom, fx.make_layout((1, 1, 1), (1, 1, 0)))
-        thread_mma = mma.thr_slice(lane)
-        a_reg = thread_mma.make_fragment_A(model)
-        b_reg = thread_mma.make_fragment_B(right)
-        accum = thread_mma.make_fragment_C(model)
-        up_accum = fx.make_fragment_like(accum)
-        fp32 = fx.make_copy_atom(fx.UniversalCopy32b(), fx.Float32)
-        c_copy = fx.make_tiled_copy_C(fp32, mma).get_slice(lane)
-        coordinates = fx.make_view(
-            fx.make_int_tuple((0, 0)), fx.make_identity_layout((BM, MMA))
+        atom, lhs, rhs, accum, up_accum, owned, values, up_values = _fragments(
+            a, lane, BM, MMA, TRANSPOSE
         )
-        owned = c_copy.partition_D(coordinates)
-        values = c_copy.retile(accum)
-        up_values = c_copy.retile(up_accum)
+        a_reg, b_reg = (rhs, lhs) if TRANSPOSE else (lhs, rhs)
         ELEMENTS = fx.size(owned.layout).to_py_value()
 
         def duplicate(local, remote, output, half, length):
@@ -118,19 +130,44 @@ def _wave_impl(
             src = fx.slice(scales_view, coord)
             fx.copy(load_s, src, codes)
 
-        palette_rows = fx.flat_divide(
-            fx.rocdl.make_buffer_tensor(palette, max_size=False), (1, 1, 4)
-        )
-        load_palette = fx.make_copy_atom(fx.rocdl.BufferCopy128b(0), fx.Int32)
+        if fx.const_expr(WAVES > 1):
+            palette_rows, load_palette = staged
+        else:
+            palette_rows = fx.flat_divide(
+                fx.rocdl.make_buffer_tensor(palette, max_size=False), (1, 1, 4)
+            )
+            load_palette = fx.make_copy_atom(fx.rocdl.BufferCopy128b(0), fx.Int32)
 
         def project_group(octets, codes, step, expert, result):
             words = octets.load().bitcast(fx.Uint32)
-            values = _lookup_palette(palette_rows, load_palette, expert, codes[step])
+            values = _lookup_palette(
+                palette_rows, load_palette, 0 if WAVES > 1 else expert, codes[step]
+            )
+            other = fx.make_rmem_tensor(MMA, fx.BFloat16)
             for word in fx.range_constexpr(2):
                 decoded = _decode_word(words[step * 2 + word], values)
-                for offset in fx.range_constexpr(8):
-                    b_reg[8 * word + offset] = decoded[offset]
-            fx.gemm(atom, result, a_reg, b_reg, result)
+                if fx.const_expr(DUAL):
+                    # Each half-wave decodes one panel. WMMA needs both
+                    # replicas, so exchange decoded pairs between the halves.
+                    packed_b = decoded.bitcast(fx.Uint32)
+                    left = fx.make_rmem_tensor(4, fx.Uint32)
+                    right = fx.make_rmem_tensor(4, fx.Uint32)
+                    for i in fx.range_constexpr(4):
+                        left[i] = fx.shuffle_idx(packed_b[i], lane % MMA, WAVE)
+                        right[i] = fx.shuffle_idx(packed_b[i], lane % MMA + MMA, WAVE)
+                    first_panel = left.load().bitcast(fx.BFloat16)
+                    second = right.load().bitcast(fx.BFloat16)
+                    for i in fx.range_constexpr(8):
+                        b_reg[8 * word + i] = first_panel[i]
+                        other[8 * word + i] = second[i]
+                else:
+                    for i in fx.range_constexpr(8):
+                        b_reg[8 * word + i] = decoded[i]
+            fx.gemm(atom, result, lhs, rhs, result)
+            if fx.const_expr(DUAL):
+                for i in fx.range_constexpr(MMA):
+                    b_reg[i] = other[i]
+                fx.gemm(atom, up_accum, lhs, rhs, up_accum)
 
         if fx.const_expr(REBASE):
             weight_rows, scale_rows = _expert_rows(packed, scales, expert)
@@ -142,7 +179,8 @@ def _wave_impl(
         else:
             groups = all_groups
             scales_view = all_scales
-        column = n_base + lane % MMA
+        col = lane % MMA
+        column = n_base + (_channel(col) if TRANSPOSE else col)
         # Repeat the final valid row in any padding lanes. Mask their stores.
         input_rows = fx.make_rmem_tensor(FOLD, fx.Int32)
         for band in fx.range_constexpr(FOLD):
@@ -157,10 +195,20 @@ def _wave_impl(
         codes = fx.make_rmem_tensor(STEPS, fx.Uint8)
         up_data = fx.make_rmem_tensor(8 * STEPS, fx.Uint8)
         up_codes = fx.make_rmem_tensor(STEPS, fx.Uint8)
-        for block in range(K // (MMA * STEPS * HALVES)):
+
+        BLOCKS = K // (MMA * STEPS * HALVES)
+
+        def project_block(iteration):
+            # Start every four panels on a new K window for 1 KiB rows. The
+            # column group stays fixed as routes move between tiles.
+            block = (
+                (iteration + n_base // (4 * MMA)) % BLOCKS if STAGGER_K else iteration
+            )
             source_block = block * 2 + lane // MMA if SHARED else block
-            read_group(groups, scales_view, expert, column, source_block, main, codes)
-            if fx.const_expr(PAIR):
+            # The other half reads up or the adjacent down panel.
+            col = column + (lane // MMA) * (N if PAIR else MMA) if DUAL else column
+            read_group(groups, scales_view, expert, col, source_block, main, codes)
+            if fx.const_expr(PAIR and not DUAL):
                 read_group(
                     groups,
                     scales_view,
@@ -188,7 +236,7 @@ def _wave_impl(
                 else:
                     group_m.store(main.load())
                     group_s.store(codes.load())
-                    if fx.const_expr(PAIR):
+                    if fx.const_expr(PAIR and not DUAL):
                         group_u.store(up_data.load())
                         group_t.store(up_codes.load())
                 for step in fx.range_constexpr(STEPS):
@@ -208,22 +256,49 @@ def _wave_impl(
                         for j in fx.range_constexpr(MMA):
                             a_reg[MMA * band + j] = gathered[j]
                     project_group(group_m, group_s, step, expert, accum)
-                    if fx.const_expr(PAIR):
+                    if fx.const_expr(PAIR and not DUAL):
                         project_group(group_u, group_t, step, expert, up_accum)
 
-        for element in fx.range_constexpr(ELEMENTS):
-            row = fx.get_scalar(owned[element][0])
-            channel = n_base + fx.get_scalar(owned[element][1])
-            if row < rows:
-                if fx.const_expr(PAIR):
-                    output[first + row, channel] = _activate_and_mul(
-                        values[element], up_values[element], ACT
-                    )
-                else:
+        # K=704 has eleven K64 windows. Issue the last one separately.
+        pair_windows = FOLD == 1 or (UNROLL_FULL and BM == BLOCK_M)
+        UNROLL = 2 if DUAL and STEPS == 4 and pair_windows else 1
+        for section in range(BLOCKS // UNROLL):
+            for offset in fx.range_constexpr(UNROLL):
+                project_block(section * UNROLL + offset)
+        if fx.const_expr(BLOCKS % UNROLL):
+            project_block(BLOCKS - 1)
+
+        if fx.const_expr(TRANSPOSE):
+            # Each lane reuses one route and coefficient per 16-row band.
+            for band in fx.range_constexpr(FOLD):
+                row = band * MMA + lane % MMA
+                if row < rows:
                     route = sorted_ids[first + row]
-                    output[route, channel] = (values[element] * weights[route]).to(
-                        fx.BFloat16
-                    )
+                    scale = weights[route]
+                    for plane in fx.range_constexpr(2):
+                        buf = values if plane == 0 else up_values
+                        col = n_base + plane * MMA + lane // MMA * 8
+                        _write_panel(
+                            output, route, col, buf, None, 8 * band, scale, ACT, 4
+                        )
+        else:
+            for element in fx.range_constexpr(ELEMENTS):
+                row = fx.get_scalar(owned[element][0])
+                channel = n_base + fx.get_scalar(owned[element][1])
+                if row < rows:
+                    if fx.const_expr(PAIR):
+                        output[first + row, channel] = _activate_and_mul(
+                            values[element], up_values[element], ACT
+                        )
+                    else:
+                        route = sorted_ids[first + row]
+                        output[route, channel] = (values[element] * weights[route]).to(
+                            fx.BFloat16
+                        )
+                        if fx.const_expr(DUAL):
+                            output[route, channel + MMA] = (
+                                up_values[element] * weights[route]
+                            ).to(fx.BFloat16)
 
     # JOIN is true only on MIXED down. Both gates wrote one contiguous
     # activation table, so this grid can consume both descriptor lists.
@@ -248,17 +323,20 @@ def _wave_impl(
             expert = tiles[tile, 0]
             first = tiles[tile, 1]
             rows = tiles[tile, 2]
+        staged = None
+        if fx.const_expr(WAVES > 1):
+            staged = _stage_palette(_allocate_palette(), palette, expert, WAVES)
         # The row count is uniform within a wave and can change on replay.
         # Each live band of 16 rows consumes the same decoded B fragment.
         if fx.const_expr(ROWS == BLOCK_M):
             if rows <= MMA:
-                project(MMA, expert, first, rows, output)
+                project(MMA, expert, first, rows, output, staged)
             elif rows <= 2 * MMA:
-                project(2 * MMA, expert, first, rows, output)
+                project(2 * MMA, expert, first, rows, output, staged)
             else:
-                project(ROWS, expert, first, rows, output)
+                project(ROWS, expert, first, rows, output, staged)
         else:
-            project(ROWS, expert, first, rows, output)
+            project(ROWS, expert, first, rows, output, staged)
 
 
 @flyc.jit
@@ -281,9 +359,15 @@ def _launch_wave_impl(
     ROWS: fx.Constexpr,
     JOIN: fx.Constexpr,
     REBASE: fx.Constexpr,
-    CAPACITY: fx.Constexpr,
+    LAYOUT: fx.Constexpr,
     stream: fx.Stream,
 ):
+    DUAL, STREAM_WEIGHTS, WAVES, UNROLL_FULL, STAGGER_K, TRANSPOSE = LAYOUT
+    DUAL = DUAL and ALIGNED and K % 64 == 0 and (ACT != DOWN or N % (2 * MMA) == 0)
+    span = 2 * MMA if DUAL and ACT == DOWN else MMA
+    WAVES = WAVES if DUAL and N % (WAVES * span) == 0 else 1
+    TRANSPOSE = TRANSPOSE and DUAL and ACT == DOWN
+    STAGGER_K = STAGGER_K and DUAL
     _wave_impl(
         a,
         packed,
@@ -303,4 +387,9 @@ def _launch_wave_impl(
         ROWS,
         JOIN,
         REBASE,
-    ).launch(grid=(CAPACITY * (N // MMA), 1, 1), block=(WAVE, 1, 1), stream=stream)
+        (DUAL, STREAM_WEIGHTS, WAVES, UNROLL_FULL, STAGGER_K, TRANSPOSE),
+    ).launch(
+        grid=(fx.get_scalar(tiles.shape[0]) * (N // span // WAVES), 1, 1),
+        block=(WAVE * WAVES, 1, 1),
+        stream=stream,
+    )

@@ -1,26 +1,67 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
-import math
+from collections.abc import Callable
 
 import flydsl.compiler as flyc
 import flydsl.expr as fx
 import torch
+from cachetools import LRUCache
 
 from vllm.model_executor.layers.fused_moe.activation import MoEActivation
 
 from .common import _launch_palette_impl, _output_coordinates
-from .config import BLOCK, BLOCK_M, DOWN, TAIL_ROWS, THREADS, WAVE, situ_config_error
+from .config import (
+    BLOCK_M,
+    DOWN,
+    TAIL_ROWS,
+    THREADS,
+    situ_config_error,
+)
 from .cooperative import _launch_cooperative_impl
 from .dot import (
     _launch_direct_impl,
     _launch_direct_reduce_impl,
-    _launch_dot_gate_impl,
+    _launch_grouped_dot_impl,
 )
 from .grouped import _launch_wave_impl
 from .schedule import _launch_schedule_impl, _launch_worklist_impl
-from .selector import Schedule
+from .types import Schedule
 from .workspace import workspace_plan
+
+_compiled: LRUCache[tuple, Callable] = LRUCache(maxsize=4096)
+
+
+def _launch(kernel, *args, fixed_strides=False):
+    # Each launcher takes tensors, constexpr arguments and a runtime stream.
+    # Keep only specialization metadata so graphs can use fresh workspaces.
+    # The wave grid can reuse code across tile counts. Direct kernels
+    # already specialize on the number of routes, so keep all extents.
+    dynamic_leading = fixed_strides and kernel is _launch_wave_impl
+    signature = tuple(
+        (arg.dtype, arg.shape[1:] if dynamic_leading else arg.shape, arg.stride())
+        if isinstance(arg, torch.Tensor)
+        else arg
+        for arg in args[:-1]
+    )
+    key = kernel, args[0].device, signature, fixed_strides
+    compiled = _compiled.get(key)
+    if compiled is not None:
+        compiled(*args)
+        return
+    # FlyDSL executes the first launch as part of compilation.
+    if fixed_strides:
+
+        def describe(value):
+            if not isinstance(value, torch.Tensor):
+                return value
+            view = flyc.from_torch_tensor(value)
+            return view.mark_shape_dynamic(0) if dynamic_leading else view
+
+        args = tuple(describe(a) for a in args)
+    compiled = flyc.compile(kernel, *args)
+    if compiled is not None:
+        _compiled[key] = compiled
 
 
 def moe_nvfp4(
@@ -55,20 +96,26 @@ def moe_nvfp4(
     R, schedule = plan.routes, plan.schedule
     s1, s2 = s1.view(torch.uint8), s2.view(torch.uint8)
     storage = plan.views(activated, workspace)
-    act, parts = storage["activated"], storage["parts"]
-    table = storage["palette"]
+    act = storage["activated"]
     ids, weights = topk_ids.view(-1), topk_weights.view(-1)
     with torch.accelerator.device_index(x.device.index):
         stream = fx.Stream(torch.cuda.current_stream(x.device))
         if schedule is Schedule.STRIPS:
-            banks = min(E, R)
-            strips = not plan.direct_order
-            _launch_palette_impl(g1, g2, table, ids, E, banks, False, stream)
-            _launch_direct_impl(
+            if plan.fused_direct:
+                gate_table, down_table, parts = g1, g2, out
+            else:
+                table, parts = storage["palette"], storage["parts"]
+                banks = min(E, R)
+                _launch(
+                    _launch_palette_impl, g1, g2, table, ids, E, banks, False, stream
+                )
+                gate_table, down_table = table[:banks], table[banks:]
+            _launch(
+                _launch_direct_impl,
                 x,
                 w1,
                 s1,
-                table[:banks],
+                gate_table,
                 weights,
                 ids,
                 R,
@@ -80,14 +127,18 @@ def moe_nvfp4(
                 gate_act,
                 plan.gate_dot,
                 _aligned(x, w1, s1, 4),
-                strips,
+                plan.strip_panels,
+                plan.fused_direct,
+                plan.direct.compact_levels,
                 stream,
+                fixed_strides=plan.direct.fixed_strides,
             )
-            _launch_direct_impl(
+            _launch(
+                _launch_direct_impl,
                 act,
                 w2,
                 s2,
-                table[banks:],
+                down_table,
                 weights,
                 ids,
                 R,
@@ -99,30 +150,35 @@ def moe_nvfp4(
                 DOWN,
                 plan.down_dot,
                 _aligned(act, w2, s2, 4),
-                strips,
+                plan.strip_panels,
+                plan.fused_direct,
+                plan.direct.compact_levels,
                 stream,
+                fixed_strides=plan.direct.fixed_strides,
             )
-            _launch_direct_reduce_impl(parts, ids, out, T, H, E, TOP_K, stream)
+            if not plan.fused_direct:
+                _launch(
+                    _launch_direct_reduce_impl, parts, ids, out, T, H, E, TOP_K, stream
+                )
         else:
-            _schedule(ids, storage, R, E, plan, stream)
-            # A sparse global worklist already has per-expert counts.
-            sparse = R < E and "counts" in storage
-            _launch_palette_impl(
-                g1,
-                g2,
-                table,
-                storage["counts"] if sparse else ids,
-                E,
-                E,
-                sparse,
-                stream,
-            )
+            parts = storage["parts"]
+            _schedule(ids, storage, R, E, plan, g1, g2, stream)
             _gate(x, w1, s1, weights, storage, shape, plan, gate_act, stream)
             _down(w2, s2, weights, storage, shape, plan, stream)
             wide = schedule is Schedule.LONG and H == 2048 and TOP_K == 8
             workers = 768 if wide else THREADS
-            _launch_moe_nvfp4(
-                parts, ids, out, storage["total"], T, H, E, TOP_K, workers, stream
+            _launch(
+                _launch_moe_nvfp4,
+                parts,
+                ids,
+                out,
+                storage["total"],
+                T,
+                H,
+                E,
+                TOP_K,
+                workers,
+                stream,
             )
 
 
@@ -134,16 +190,19 @@ def _aligned(a, w, scales, width):
     )
 
 
-def _schedule(ids, storage, routes, experts, plan, stream):
-    rows, schedule = plan.rows, plan.schedule
-    mixed = schedule is Schedule.MIXED
+def _schedule(ids, storage, routes, experts, plan, g1, g2, stream):
+    table = storage["palette"]
+    rows = plan.rows
     sorted_ids, tiles, total = storage["sorted_ids"], storage["tiles"], storage["total"]
     # The JIT removes unused lists. Pass an existing rank-two
     # tensor for each absent argument, without allocating extra descriptors.
     gate_tiles = storage.get("light", storage.get("gate_tiles", tiles))
-    if "counts" not in storage:
-        threads = WAVE * math.ceil(max(routes, experts) / WAVE)
-        _launch_schedule_impl(
+    if plan.local_threads:
+        _launch(
+            _launch_schedule_impl,
+            g1,
+            g2,
+            table,
             ids,
             sorted_ids,
             tiles,
@@ -153,12 +212,15 @@ def _schedule(ids, storage, routes, experts, plan, stream):
             experts,
             rows,
             plan.gate_rows,
-            mixed,
-            threads,
+            plan.light_limit,
+            plan.local_threads,
             stream,
         )
+        if not plan.gate_rows:
+            return
     else:
-        _launch_worklist_impl(
+        _launch(
+            _launch_worklist_impl,
             ids,
             storage["counts"],
             storage["offsets"],
@@ -172,9 +234,23 @@ def _schedule(ids, storage, routes, experts, plan, stream):
             experts,
             rows,
             plan.gate_rows,
-            mixed,
+            plan.light_limit,
             stream,
         )
+
+    # A sparse global worklist already has per-expert counts.
+    sparse = routes < experts and "counts" in storage
+    _launch(
+        _launch_palette_impl,
+        g1,
+        g2,
+        table,
+        storage["counts"] if sparse else ids,
+        experts,
+        experts,
+        sparse,
+        stream,
+    )
 
 
 def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
@@ -182,10 +258,11 @@ def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
     rows, schedule = plan.rows, plan.schedule
     act, table = storage["activated"], storage["palette"]
     ids, tiles, total = storage["sorted_ids"], storage["tiles"], storage["total"]
-    if schedule is Schedule.LONG:
+    if schedule is Schedule.LONG and not plan.shared_tail:
         rows, tiles, total = plan.gate_rows, storage["gate_tiles"], total[2:]
     if schedule is Schedule.LONG and rows != BLOCK_M:
-        _launch_cooperative_impl(
+        _launch(
+            _launch_cooperative_impl,
             x,
             w1,
             s1,
@@ -200,12 +277,18 @@ def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
             TOP_K,
             activation,
             rows,
-            _aligned(x, w1, s1, 2),
+            _aligned(x, w1, s1, 2)
+            and (not plan.stream_weights or act.data_ptr() % 16 == 0),
+            plan.stream_weights,
             tiles.shape[0],
             stream,
         )
-    elif schedule is not Schedule.BATCHED:
-        _launch_wave_impl(
+        if not plan.shared_tail:
+            return
+        rows, tiles, total = plan.gate_rows, storage["gate_tiles"], total[2:]
+    if schedule is not Schedule.BATCHED:
+        _launch(
+            _launch_wave_impl,
             x,
             w1,
             s1,
@@ -220,24 +303,30 @@ def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
             H,
             TOP_K,
             activation,
-            _aligned(x, w1, s1, 8),
+            _aligned(x, w1, s1, 16 if plan.gate_wave.paired else 8),
             rows,
             False,
             w1.numel() >= 2**31,
-            tiles.shape[0],
+            plan.gate_wave,
             stream,
+            fixed_strides=plan.gate_wave.paired,
         )
-    if schedule in (Schedule.BATCHED, Schedule.MIXED):
-        dots = storage["light"] if schedule is Schedule.MIXED else storage["gate_tiles"]
-        stride = 16 if schedule is Schedule.MIXED and plan.routes > 5 * E else 0
-        _launch_dot_gate_impl(
+    if schedule is Schedule.BATCHED or (schedule is Schedule.MIXED and plan.gate_rows):
+        if plan.shared_dots:
+            dots, dot_rows = tiles, rows
+        else:
+            key = "light" if schedule is Schedule.MIXED else "gate_tiles"
+            dots, dot_rows, total = storage[key], plan.gate_rows, total[2:]
+        _launch(
+            _launch_grouped_dot_impl,
             x,
             w1,
             s1,
             table[:E],
             ids,
+            weights,
             dots,
-            total[2:],
+            total,
             act,
             intermediate,
             H,
@@ -245,8 +334,9 @@ def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
             activation,
             plan.gate_dot,
             _aligned(x, w1, s1, 4),
+            dot_rows,
             dots.shape[0],
-            stride,
+            plan.gate_stride,
             stream,
         )
 
@@ -255,53 +345,94 @@ def _down(w2, s2, weights, storage, shape, plan, stream):
     H, E, intermediate, TOP_K = shape
     act, parts, table = storage["activated"], storage["parts"], storage["palette"]
     ids, tiles, total = storage["sorted_ids"], storage["tiles"], storage["total"]
-    if plan.schedule is not Schedule.LONG:
-        _launch_wave_impl(
+    if plan.shared_dots or plan.light_down:
+        dots, count, rows = tiles, total, plan.rows
+        if plan.light_down:
+            dots, count, rows = storage["light"], total[2:], plan.gate_rows
+        _launch(
+            _launch_grouped_dot_impl,
             act,
             w2,
             s2,
             table[E:],
-            weights,
             ids,
-            tiles,
-            storage.get("light", tiles),
-            total,
-            parts,
-            H,
-            intermediate,
-            TOP_K,
-            DOWN,
-            _aligned(act, w2, s2, 8),
-            plan.rows,
-            plan.schedule is Schedule.MIXED,
-            w2.numel() >= 2**31,
-            tiles.shape[0],
-            stream,
-        )
-        return
-    for work, count, height in (
-        (tiles, total, BLOCK),
-        (storage["short_down"], total[3:], TAIL_ROWS),
-    ):
-        _launch_cooperative_impl(
-            act,
-            w2,
-            s2,
-            table[E:],
             weights,
-            ids,
-            work,
+            dots,
             count,
             parts,
             H,
             intermediate,
             TOP_K,
             DOWN,
-            height,
-            _aligned(act, w2, s2, 2),
-            work.shape[0],
+            plan.down_dot,
+            _aligned(act, w2, s2, 4),
+            rows,
+            dots.shape[0],
+            0,
             stream,
         )
+        if plan.shared_dots:
+            return
+    rows = plan.rows
+    if plan.schedule is Schedule.LONG:
+
+        def cooperative(work, count, height):
+            _launch(
+                _launch_cooperative_impl,
+                act,
+                w2,
+                s2,
+                table[E:],
+                weights,
+                ids,
+                work,
+                count,
+                parts,
+                H,
+                intermediate,
+                TOP_K,
+                DOWN,
+                height,
+                _aligned(act, w2, s2, 2)
+                and (not plan.stream_weights or parts.data_ptr() % 16 == 0),
+                plan.stream_weights,
+                work.shape[0],
+                stream,
+            )
+
+        cooperative(tiles, total, rows)
+        if not plan.shared_tail:
+            cooperative(storage["short_down"], total[3:], TAIL_ROWS)
+            return
+        rows, tiles, total = plan.gate_rows, storage["gate_tiles"], total[2:]
+
+    _launch(
+        _launch_wave_impl,
+        act,
+        w2,
+        s2,
+        table[E:],
+        weights,
+        ids,
+        tiles,
+        storage.get("light", tiles),
+        total,
+        parts,
+        H,
+        intermediate,
+        TOP_K,
+        DOWN,
+        _aligned(act, w2, s2, 16 if plan.down_wave.paired else 8)
+        and (not plan.down_wave.transpose or parts.data_ptr() % 8 == 0),
+        rows,
+        plan.schedule is Schedule.MIXED
+        and bool(plan.gate_rows)
+        and not plan.light_down,
+        w2.numel() >= 2**31,
+        plan.down_wave,
+        stream,
+        fixed_strides=plan.down_wave.paired,
+    )
 
 
 @flyc.kernel

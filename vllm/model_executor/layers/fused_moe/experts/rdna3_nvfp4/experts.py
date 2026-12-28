@@ -107,7 +107,7 @@ class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
         activation: MoEActivation,
     ) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
         plan = workspace_plan(M, topk, local_num_experts, K, N // 2)
-        # The output can alias the activated rows once down has consumed them.
+        # Workspace13 can alias the output. Fused down reads from workspace2.
         return *plan.shapes, (M, K)
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
