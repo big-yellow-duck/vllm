@@ -27,11 +27,11 @@ def _tile_capacity(routes: int, experts: int, block_m: int) -> int:
     return max(0, min(routes, math.ceil(routes / block_m) + min(experts, routes) - 1))
 
 
-def _shared_capacity(routes: int, experts: int, rows: int) -> int:
-    # The first route of an expert starts a tile. Each extra tile
-    # requires another group of rows, even if the last tile is partial.
-    active = min(routes, experts)
-    return active + (routes - active) // rows
+def _shared_capacity(routes: int, experts: int, rows: int, first: int = 1) -> int:
+    # Spend the minimum live row count on the first tile of as many
+    # experts as possible. Additional tiles need a full group of rows.
+    active = min(routes // first, experts)
+    return active + (routes - active * first) // rows
 
 
 def _local_threads(
@@ -57,6 +57,7 @@ def _metadata_shapes(
     gate_rows: int,
     shared_limit: int,
     local_threads: int,
+    prefix: bool,
 ) -> dict[str, tuple[int, ...]]:
     if schedule is Schedule.STRIPS:
         return {"palette": (2 * min(experts, routes), SCALE_CODES, PALETTE_WORDS)}
@@ -67,7 +68,7 @@ def _metadata_shapes(
         return (_tile_capacity(routes, experts, rows), 3)
 
     split_tail = schedule is Schedule.LONG and not shared_limit
-    counters = 2 + bool(gate_rows) + split_tail
+    counters = 2 + bool(gate_rows) + split_tail + prefix
     # Place the 128-bit palette first to keep it aligned.
     spec = {
         "palette": (2 * experts, SCALE_CODES, PALETTE_WORDS),
@@ -76,10 +77,15 @@ def _metadata_shapes(
         "total": (counters,),
     }
     if schedule is Schedule.LONG and shared_limit:
-        # Every main tile holds more than shared_limit rows. Only the
-        # last partial tile of each expert can enter the second list.
-        spec["tiles"] = (max(1, routes // (shared_limit + 1)), 3)
-        spec["gate_tiles"] = (experts * math.ceil(shared_limit / gate_rows), 3)
+        # The final main tile of each expert needs shared_limit + 1
+        # live rows. Its short remainder cannot exceed shared_limit.
+        main = _shared_capacity(routes, experts, rows, shared_limit + 1)
+        tails = _shared_capacity(routes, experts, gate_rows)
+        spec["tiles"] = (max(1, main), 3)
+        spec["gate_tiles"] = (
+            min(tails, experts * math.ceil(shared_limit / gate_rows)),
+            3,
+        )
     elif gate_rows and schedule in (Schedule.BATCHED, Schedule.LONG):
         spec["gate_tiles"] = descriptors(gate_rows)
     elif schedule is Schedule.MIXED and gate_rows:
@@ -95,7 +101,13 @@ def _metadata_shapes(
             bound = max(1, routes // (shared_limit + 1))
             spec["tiles"] = (min(spec["tiles"][0], bound), 3)
     if split_tail:
-        spec["short_down"] = (experts, 3)
+        # Prefix sharing can assign up to two 48-row waves to a down tail.
+        spec["short_down"] = (experts * (2 if prefix else 1), 3)
+        if prefix:
+            # Every main tile has at least gate_rows + 1 live rows.
+            # At most one tile per expert can be partial.
+            capacity = _shared_capacity(routes, experts, rows, gate_rows + 1)
+            spec["tiles"] = (max(1, capacity), 3)
     if not local_threads:
         spec.update(dict.fromkeys(("counts", "offsets", "cursors"), (experts,)))
     return spec
@@ -107,10 +119,13 @@ class WorkspacePlan:
     strip_panels: int
     direct: DirectDot
     stream_weights: bool
+    activation_table: bool
+    balance_waves: bool
     gate_wave: WaveLayout
     down_wave: WaveLayout
     rows: int
     gate_rows: int
+    gate_prefix: tuple[int, int] | None
     light_limit: int
     light_down: bool
     local_threads: int
@@ -137,6 +152,11 @@ class WorkspacePlan:
     @property
     def shared_tail(self) -> bool:
         return self.schedule is Schedule.LONG and self.light_limit > 0
+
+    @property
+    def shared_gate(self) -> bool:
+        # During the overlap, the gate consumes only a prefix of the main list.
+        return self.shared_tail or self.gate_prefix is not None
 
     @property
     def shapes(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -201,7 +221,7 @@ def _workspace_plan(
         if schedule is Schedule.STRIPS and not config.direct_order(tokens)
         else 0
     )
-    rows = config.block_rows(schedule)
+    rows = config.block_rows(schedule, tokens)
     gate_rows = config.gate_rows(schedule, tokens, routes, experts)
     sparse = routes <= MMA * experts
     gate_wave = (
@@ -212,6 +232,16 @@ def _workspace_plan(
     if schedule is Schedule.MIXED and routes <= config.stagger_gate_limit * experts:
         gate_wave = gate_wave._replace(stagger_k=True)
     down_wave = config.down_wave
+    gate_prefix = None
+    if (
+        schedule is Schedule.LONG
+        and tokens <= config.wave_gate_limit
+        and config.gate_prefix_min
+    ):
+        # Small cooperative grids cost more than they save. Only share
+        # the prefix if its tiles can hold at least one third of all
+        # route slots. The GPU checks the tile count on each replay.
+        gate_prefix = (config.gate_prefix_min, math.ceil(routes / (3 * rows)))
     light_limit = gate_rows if schedule is Schedule.MIXED else 0
     if schedule is Schedule.LONG and tokens > config.wave_gate_limit:
         light_limit = config.wave_tail_limit
@@ -254,8 +284,11 @@ def _workspace_plan(
             gate_unroll = config.direct.gate_unroll
             down_unroll = config.direct.down_unroll
             gate_waves = down_waves = config.direct.waves
-        elif schedule is Schedule.MIXED and sparse and config.sparse_down_wave:
-            down_wave = config.sparse_down_wave
+        elif schedule is Schedule.MIXED:
+            for start, layout in config.mixed_down_layouts:
+                if tokens < start:
+                    break
+                down_wave = layout
     local_threads = _local_threads(
         routes, experts, schedule, gate_rows, config.local_wave_routes
     )
@@ -271,19 +304,29 @@ def _workspace_plan(
             gate_rows,
             light_limit if light_down or schedule is Schedule.LONG else 0,
             local_threads,
+            gate_prefix is not None,
         )
     )
+    window = config.balanced_wave_range
     return WorkspacePlan(
         schedule=schedule,
         strip_panels=strip_panels,
         direct=config.direct,
         stream_weights=config.stream_weights,
+        # Grouped dot products use the inline activation.
+        activation_table=0 < config.activation_table_min <= tokens
+        and (
+            schedule is Schedule.LONG or (schedule is Schedule.MIXED and not gate_rows)
+        ),
+        balance_waves=window is not None
+        and window[0] * experts <= routes <= window[1] * experts,
         gate_wave=gate_wave,
         down_wave=down_wave,
         light_limit=light_limit,
         light_down=light_down,
         local_threads=local_threads,
         gate_stride=gate_stride,
+        gate_prefix=gate_prefix,
         rows=rows,
         gate_rows=gate_rows,
         gate_dot=dot_layout(

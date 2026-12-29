@@ -1081,19 +1081,21 @@ def test_rdna_nvfp4_moe_worklists():
         assert sizes["tiles"] == (capacity, 3)
         assert plan.gate_stride == (capacity + 3) // 4
 
-    # Change the wave count at 16 routes per expert and K order at 48.
+    # Gate/up switches to four waves above 16 routes per expert.
+    # Keep its staggered K order through the last MIXED batch (96).
     for experts, width, start in ((128, 768, 65), (256, 512, 97)):
-        sparse, stagger = 2 * experts, 6 * experts
+        sparse, stagger = 2 * experts, 12 * experts
         before, first, last, after, limit, dense = [
             _workspace_plan(t, 8, experts, 2048, width, "gfx1100")
             for t in (start - 1, start, sparse, sparse + 1, stagger, stagger + 1)
         ]
         assert before.shared_dots and not first.shared_dots
         assert first.gate_wave.paired and first.down_wave.transpose
-        assert first.gate_wave.waves == last.gate_wave.waves == 8
+        assert first.gate_wave.waves == last.gate_wave.waves == 1
         assert after.gate_wave.waves == limit.gate_wave.waves == 4
-        assert first.gate_wave.stagger_k and limit.gate_wave.stagger_k
-        assert not dense.gate_wave.stagger_k and not limit.down_wave.stagger_k
+        for mixed in (first, last, after, limit):
+            assert mixed.gate_wave.stagger_k and not mixed.down_wave.stagger_k
+        assert not dense.gate_wave.stagger_k
 
     # At 41–96 tokens both projections share a dot list and a matrix list.
     shared, start, end, dense = [
@@ -1121,27 +1123,97 @@ def test_rdna_nvfp4_moe_worklists():
         assert mixed.down_wave == dense.down_wave
         assert ("counts" in {key for key, *_ in mixed.metadata}) == (threads == 0)
 
-    # Both projections share 128-row tiles and at most two 48-row tails.
-    for h, i, e, k, last in (
-        (2048, 768, 128, 8, 3712),
-        (2048, 512, 256, 8, 7168),
-        (2304, 1152, 128, 8, 1536),
-        (2560, 640, 512, 10, 1536),
-        (2816, 704, 128, 8, 1600),
+    # Early LONG can share a prefix of the main worklist with gate/up.
+    for width, e, first, end in ((768, 128, 1537, 2815), (512, 256, 3073, 5631)):
+        for t in (first - 1, first, end, end + 1):
+            plan = _workspace_plan(t, 8, e, 2048, width, "gfx1100")
+            prefix = first <= t <= end
+            threshold = (plan.routes + 383) // 384
+            assert plan.gate_prefix == ((224, threshold) if prefix else None)
+            assert plan.shared_gate == (prefix or plan.shared_tail)
+            if prefix:
+                assert plan.gate_rows == 48 and plan.rows == 128
+                shapes = {name: shape for name, shape, _ in plan.metadata}
+                assert shapes["total"] == (5,)
+                # One partial cooperative tile per expert can have just 49 rows.
+                assert shapes["tiles"] == (e + (plan.routes - 49 * e) // 128, 3)
+                assert shapes["short_down"] == (2 * e, 3)
+        for arch in ("gfx1101", "gfx1151"):
+            assert _workspace_plan(first, 8, e, 2048, width, arch).gate_prefix is None
+
+    # Both projections share their tails from the next transition.
+    # Each expert needs 97 routes to open a main tile, or just one
+    # route to open a wave tile. Additional tiles require a full group.
+    for h, i, e, k, last, main, tails in (
+        (2048, 768, 128, 8, 2815, 167, 256),
+        (2048, 512, 256, 8, 5631, 335, 512),
+        (2304, 1152, 128, 8, 1536, 126, 256),
+        (2560, 640, 512, 10, 1536, 158, 821),
+        (2816, 704, 128, 8, 1600, 131, 256),
     ):
+        low, high = 40 * e // k, 72 * e // k
+        for t in (low - 1, low, high, high + 1):
+            plan = _workspace_plan(t, k, e, h, i, "gfx1100")
+            assert plan.balance_waves == (low <= t <= high)
+
         before = _workspace_plan(last, k, e, h, i, "gfx1100")
         assert not before.shared_tail
         if h in (2048, 2816):
             assert before.gate_rows == 48
             assert "short_down" in {name for name, *_ in before.metadata}
         long = _workspace_plan(last + 1, k, e, h, i, "gfx1100")
-        assert long.shared_tail and (long.rows, long.gate_rows) == (128, 48)
+        assert long.shared_tail and long.gate_rows == 48
+        assert long.rows == (256 if h == 2048 else 128)
         assert long.light_limit == 96
         shapes = {name: shape for name, shape, _ in long.metadata}
         assert shapes["total"] == (3,)
-        assert shapes["tiles"] == (long.routes // 97, 3)
-        assert shapes["gate_tiles"] == (2 * e, 3)
+        assert shapes["tiles"] == (main, 3)
+        assert shapes["gate_tiles"] == (tails, 3)
         assert "short_down" not in shapes
+
+    # On both 2048-wide shapes the shared tile returns to 128 rows.
+    for width, experts, end in ((768, 128, 3712), (512, 256, 7168)):
+        last = _workspace_plan(end, 8, experts, 2048, width, "gfx1100")
+        after = _workspace_plan(end + 1, 8, experts, 2048, width, "gfx1100")
+        assert last.shared_tail and after.shared_tail
+        assert (last.rows, after.rows) == (256, 128)
+
+    # High-density batches retain the same two descriptor lists.
+    for h, i, e, k, first in (
+        (2048, 768, 128, 8, 15360),
+        (2048, 512, 256, 8, 30720),
+        (2304, 1152, 128, 8, 7168),
+        (2816, 704, 128, 8, 15360),
+    ):
+        before = _workspace_plan(first - 1, k, e, h, i, "gfx1100")
+        wide = _workspace_plan(first, k, e, h, i, "gfx1100")
+        assert before.rows == 128 and wide.rows == 256
+        assert wide.shared_tail and (wide.gate_rows, wide.light_limit) == (48, 96)
+        assert _workspace_plan(first, k, e, h, i, "gfx1151").rows == 64
+
+    # For top-10 across 512 experts, round each route density up to
+    # its first whole token. Remainders always have two wave slots.
+    previous = 128
+    for first, height in (
+        (9012, 192),
+        (11879, 256),
+        (15156, 320),
+        (18023, 192),
+        (22938, 256),
+        (29492, 320),
+        (34407, 256),
+    ):
+        before = _workspace_plan(first - 1, 10, 512, 2560, 640, "gfx1100")
+        after = _workspace_plan(first, 10, 512, 2560, 640, "gfx1100")
+        assert (before.rows, after.rows) == (previous, height)
+        assert after.shared_tail and (after.gate_rows, after.light_limit) == (48, 96)
+        shapes = {name: shape for name, shape, _ in after.metadata}
+        # A full tile needs `height` rows. At most 512 tiles can be partial.
+        capacity = (after.routes + 512 * (height - 97)) // height
+        assert shapes["tiles"] == (capacity, 3)
+        assert shapes["gate_tiles"] == (1024, 3)
+        assert _workspace_plan(first, 10, 512, 2560, 640, "gfx1151").rows == 64
+        previous = height
 
     # One descriptor list covers both matrix projections, including the
     # switch from a local histogram to a global scan above 8192 routes.
@@ -1180,6 +1252,37 @@ def test_rdna_nvfp4_moe_worklists():
         assert gelu.gate_rows == gelu.light_limit == 0
         assert not gelu.light_down and not gelu.gate_wave.unroll_full
         assert gelu.down_wave.unroll_full == (t <= 256)
+
+    # The gate can reuse the down contribution buffer for both BF16 tables.
+    for h, i, e, k, first in (
+        (2048, 512, 256, 8, 3073),
+        (2048, 768, 128, 8, 1537),
+        (2304, 1152, 128, 8, 512),
+        (2560, 640, 512, 10, 7168),
+        (2816, 704, 128, 8, 1601),
+    ):
+        before = _workspace_plan(first - 1, k, e, h, i, "gfx1100")
+        gate = _workspace_plan(first, k, e, h, i, "gfx1100")
+        assert not before.activation_table and gate.activation_table
+        buffers = [
+            torch.empty(shape, dtype=torch.bfloat16, device="meta")
+            for shape in gate.shapes
+        ]
+        parts = gate.views(*buffers)["parts"]
+        assert parts.view(torch.float32).numel() >= 2 * 65536
+        assert not _workspace_plan(first, k, e + 1, h, i, "gfx1100").activation_table
+        for arch in ("gfx1101", "gfx1151"):
+            assert not _workspace_plan(first, k, e, h, i, arch).activation_table
+
+    # The MIXED down layouts must not carry over to the wave tails in LONG.
+    for t in (383, 384, 895, 896, 1536, 1537, 1601):
+        situ = _workspace_plan(t, 8, 128, 2304, 1152, "gfx1100")
+        gelu = _workspace_plan(t, 8, 128, 2816, 704, "gfx1100")
+        for plan in (situ, gelu):
+            assert plan.down_wave.transpose == (384 <= t <= 1536)
+            assert plan.down_wave.paired and plan.down_wave.waves == 4
+        assert situ.down_wave.stream_weights
+        assert gelu.down_wave.stream_weights == (t < 384 or t >= 896)
 
     # The 704-wide down projection has eleven K64 windows.
     gelu = _workspace_plan(1536, 8, 128, 2816, 704, "gfx1100")
@@ -1221,6 +1324,12 @@ def test_rdna_nvfp4_moe_worklists():
         (96, 512, 10, (2560, 640), False, MoEActivation.SILU),
         # Shared cooperative and wave lists with two tails per expert.
         (4097, 512, 10, (2560, 640), False, MoEActivation.SILU),
+        (3072, 128, 8, (2048, 768), False, MoEActivation.SILU),
+        # The 192- and 320-row workgroups each end with a 97-row tile.
+        (9313, 512, 10, (2560, 640), False, MoEActivation.SILU),
+        (15457, 512, 10, (2560, 640), False, MoEActivation.SILU),
+        # On gfx1100, 28 full 256-row tiles and a 97-row partial tile.
+        (7265, 128, 8, (2304, 1152), False, MoEActivation.SITU),
         # First shared matrix list, then local and global worklist boundaries.
         (65, 128, 8, (2048, 768), False, MoEActivation.SILU),
         (128, 128, 8, (2048, 768), False, MoEActivation.SILU),
@@ -1234,11 +1343,15 @@ def test_rdna_nvfp4_moe_worklists():
         # Different gate/up and down wave layouts on gfx1100.
         (97, 256, 8, (2048, 512), False, MoEActivation.SILU),
         (256, 256, 8, (2048, 512), False, MoEActivation.SILU),
+        (2048, 256, 8, (2048, 512), False, MoEActivation.SILU),
         (1024, 512, 10, (2560, 640), False, MoEActivation.SILU),
         (512, 128, 8, (2304, 1152), False, MoEActivation.SITU),
+        # SiLU lookup shares the same gfx1100 shape as the capped SiTU case.
+        (512, 128, 8, (2304, 1152), False, MoEActivation.SILU),
         (64, 128, 8, (2816, 704), False, MoEActivation.GELU_TANH),
         (128, 128, 8, (2816, 704), False, MoEActivation.GELU_TANH),
         (512, 128, 8, (2816, 704), False, MoEActivation.GELU_TANH),
+        (896, 128, 8, (2816, 704), False, MoEActivation.GELU_TANH),
         # Skewed routing with 128-row gates and the wide top-8 reduction.
         (1537, 97, 8, 2048, False, MoEActivation.SITU),
         # Partial final wave, more experts than routes.
@@ -1344,6 +1457,32 @@ def test_rdna_nvfp4_moe_replay(
         expected[:, 32:48] = expected[:, :1] * torch.cat((levels, -levels))
         graph.replay()
         torch.testing.assert_close(out, expected, rtol=0, atol=0)
+        if dim == (2048, 768) and tokens in (1024, 1025):
+            # Rebalance two waves on both sides of the local worklist limit.
+            for count in (49, 64):
+                ids[count:, 0] = 0
+                graph.replay()
+                target = expected.clone()
+                target[count:] = 0
+                torch.testing.assert_close(out, target, rtol=0, atol=0)
+                ids[:, 0] = experts - 1
+        if dim == (2048, 768) and tokens == 2048:
+            # Three busy experts supply 16 + 16 + 10 cooperative tiles.
+            # Expert 127 crosses both gfx1100 thresholds on the same graph.
+            # At 224 routes its 128-row tile is the 43rd, followed by two waves.
+            pos = torch.arange(ids.numel(), dtype=ids.dtype).view_as(ids)
+            spread = 4 + pos % (experts - 5)
+            for count in (223, 224, 225, 223):
+                ids.copy_(spread)
+                ids[:, 1:3] = torch.arange(1, 3, dtype=ids.dtype)
+                ids[:1280, 3] = 3
+                ids[:count, 0] = experts - 1
+                graph.replay()
+                target = expected.clone()
+                target[count:] = 0
+                torch.testing.assert_close(out, target, rtol=0, atol=0)
+            ids.copy_(torch.arange(top_k, dtype=ids.dtype).expand_as(ids))
+            ids[:, 0] = experts - 1
         if tokens in (21, 43) and dim in ((2048, 512), (2048, 768)):
             # Give every reachable expert one route and all extras to
             # expert 0. Only the last tile of the full list contributes.

@@ -7,7 +7,9 @@ import flydsl.expr as fx
 from .common import _decode_e4m3_scale, _write_palette
 from .config import (
     BLOCK,
+    BLOCK_M,
     MAX_LOCAL_ROUTES,
+    MMA,
     SCALE_CODES,
     TAIL_ROWS,
     THREADS,
@@ -20,6 +22,17 @@ SCAN_WAVES = SCAN_THREADS // WAVE
 
 def _dot_rows(rows, limit):
     return (rows <= limit).select(rows, fx.Int32(0))
+
+
+def _wave_rows(size, height, balance):
+    # Keep the descriptor count and number of K16 matrix operations fixed.
+    # A 49–64 row pair then needs two active 16-row bands on each wave.
+    if balance and height == BLOCK_M:
+        second = 2 * MMA
+        return ((size > BLOCK_M) & (size <= 2 * second)).select(
+            fx.Int32(second), fx.Int32(BLOCK_M)
+        )
+    return height
 
 
 def _tail_rows(count, span, limit):
@@ -47,6 +60,7 @@ def _local_worklist(
     BM: fx.Constexpr,
     GATE_ROWS: fx.Constexpr,
     LIGHT_LIMIT: fx.Constexpr,
+    BALANCE: fx.Constexpr,
     THREAD_COUNT: fx.Constexpr,
 ):
     # A workgroup-local histogram gives each route a unique row.
@@ -129,10 +143,11 @@ def _local_worklist(
                 gate_tiles[base + j, 1] = first_row + j * GATE_ROWS
                 gate_tiles[base + j, 2] = fx.min(GATE_ROWS, size - j * GATE_ROWS)
         hist[tid] = first_row
+        span = _wave_rows(size, BM, BALANCE)
         for batch in range(count):
             tiles[first_tile + batch, 0] = tid
-            tiles[first_tile + batch, 1] = first_row + batch * BM
-            tiles[first_tile + batch, 2] = fx.min(BM, size - batch * BM)
+            tiles[first_tile + batch, 1] = first_row + batch * span
+            tiles[first_tile + batch, 2] = fx.min(span, size - batch * span)
         if tid == PADDED - 1:
             total[0] = first_tile + count
             total[1] = end % ROW_BASE
@@ -158,6 +173,7 @@ def _schedule_impl(
     BM: fx.Constexpr,
     GATE_ROWS: fx.Constexpr,
     LIGHT_LIMIT: fx.Constexpr,
+    BALANCE: fx.Constexpr,
     THREAD_COUNT: fx.Constexpr,
 ):
     if fx.const_expr(GATE_ROWS > 0):
@@ -172,6 +188,7 @@ def _schedule_impl(
             BM,
             GATE_ROWS,
             LIGHT_LIMIT,
+            BALANCE,
             THREAD_COUNT,
         )
     elif fx.block_idx.x == 0:
@@ -187,6 +204,7 @@ def _schedule_impl(
             BM,
             GATE_ROWS,
             LIGHT_LIMIT,
+            BALANCE,
             THREAD_COUNT,
         )
     else:
@@ -214,6 +232,7 @@ def _launch_schedule_impl(
     BM: fx.Constexpr,
     GATE_ROWS: fx.Constexpr,
     LIGHT_LIMIT: fx.Constexpr,
+    BALANCE: fx.Constexpr,
     THREAD_COUNT: fx.Constexpr,
     stream: fx.Stream,
 ):
@@ -231,6 +250,7 @@ def _launch_schedule_impl(
         BM,
         GATE_ROWS,
         LIGHT_LIMIT,
+        BALANCE,
         THREAD_COUNT,
     ).launch(grid=(1 + groups, 1, 1), block=(THREAD_COUNT, 1, 1), stream=stream)
 
@@ -266,6 +286,8 @@ def _index_impl(
     BM: fx.Constexpr,
     GATE_ROWS: fx.Constexpr,
     LIGHT_LIMIT: fx.Constexpr,
+    BALANCE: fx.Constexpr,
+    GATE_PREFIX: fx.Constexpr,
 ):
     # One block scans successive tiles of experts. All lanes participate,
     # including zero-count experts and padding in the last wave.
@@ -304,20 +326,46 @@ def _index_impl(
     tiles_total = fx.Int32(0)
     gates_total = fx.Int32(0)
     tails_total = fx.Int32(0)
+    GATE_MIN, MIN_TILES = GATE_PREFIX
+    shared_total = fx.Int32(0)
     for batch in range(fx.ceildiv(E, SCAN_THREADS)):
         expert = batch * SCAN_THREADS + tid
         size = fx.Int32(0)
         if expert < E:
             size = counts[expert]
         extra = fx.Int32(0)
-        if fx.const_expr(BM >= BLOCK):
+        if fx.const_expr(GATE_MIN > 0):
+            extra = _tail_rows(size, BM, 2 * GATE_ROWS)
+            busy = size >= GATE_MIN
+            shared = busy.select(fx.ceildiv(size - extra, BM), fx.Int32(0))
+            prefix, shared_total = _scan_tile(shared, shared_total, scratch)
+            # When there are too few tiles, both lists stay in expert
+            # order and the wave gate handles every route.
+            enough = shared_total >= MIN_TILES
+            busy = busy & enough
+            prefix = enough.select(prefix, fx.Int32(0))
+            shared_total = enough.select(shared_total, fx.Int32(0))
+            # Light experts can use two waves. After a full tile, use a
+            # second wave only if gate/up is also using cooperative tiles.
+            two_waves = (size <= BM) | enough
+            extra = two_waves.select(extra, _tail_rows(size, BM, GATE_ROWS))
+        elif fx.const_expr(BM >= BLOCK):
             extra = _tail_rows(size, BM, LIGHT_LIMIT or TAIL_ROWS)
         elif fx.const_expr(LIGHT_LIMIT > 0):
             extra = _dot_rows(size, LIGHT_LIMIT)
         num_tiles = fx.ceildiv(size - extra, BM)
         start, rows_total = _scan_tile(size, rows_total, scratch)
         first_tile, tiles_total = _scan_tile(num_tiles, tiles_total, scratch)
-        if fx.const_expr(BM >= BLOCK and not LIGHT_LIMIT):
+        if fx.const_expr(GATE_MIN > 0):
+            # Keep expert order within the shared prefix and the suffix.
+            first_tile = busy.select(prefix, shared_total + first_tile - prefix)
+            count = fx.ceildiv(extra, GATE_ROWS)
+            tail, tails_total = _scan_tile(count, tails_total, scratch)
+            for j in range(count):
+                short_down[tail + j, 0] = expert
+                short_down[tail + j, 1] = start + size - extra + j * GATE_ROWS
+                short_down[tail + j, 2] = fx.min(extra - j * GATE_ROWS, GATE_ROWS)
+        elif fx.const_expr(BM >= BLOCK and not LIGHT_LIMIT):
             has_tail = (extra > 0).select(fx.Int32(1), fx.Int32(0))
             tail, tails_total = _scan_tile(has_tail, tails_total, scratch)
             if extra > 0:
@@ -329,23 +377,28 @@ def _index_impl(
             # rows after the cooperative tiles.
             begin = start
             length = size
-            if fx.const_expr(BM >= BLOCK and LIGHT_LIMIT > 0):
+            if fx.const_expr(GATE_MIN > 0):
+                length = busy.select(extra, size)
+                begin = start + size - length
+            elif fx.const_expr(BM >= BLOCK and LIGHT_LIMIT > 0):
                 begin = start + size - extra
                 length = extra
-            ng = fx.ceildiv(extra if LIGHT_LIMIT else size, GATE_ROWS)
+            ng = fx.ceildiv(extra if LIGHT_LIMIT else length, GATE_ROWS)
             gate_base, gates_total = _scan_tile(ng, gates_total, scratch)
+            gate_span = _wave_rows(length, GATE_ROWS, BALANCE)
             for j in range(ng):
                 gate_tiles[gate_base + j, 0] = expert
-                gate_tiles[gate_base + j, 1] = begin + j * GATE_ROWS
-                gate_tiles[gate_base + j, 2] = fx.min(length - j * GATE_ROWS, GATE_ROWS)
+                gate_tiles[gate_base + j, 1] = begin + j * gate_span
+                gate_tiles[gate_base + j, 2] = fx.min(length - j * gate_span, gate_span)
         if expert < E:
             offsets[expert] = start
             cursors[expert] = fx.Int32(0)
+        span = _wave_rows(size, BM, BALANCE)
         for tile in range(num_tiles):
-            local_start = tile * BM
+            local_start = tile * span
             tiles[first_tile + tile, 0] = expert
             tiles[first_tile + tile, 1] = start + local_start
-            tiles[first_tile + tile, 2] = fx.min(size - local_start, BM)
+            tiles[first_tile + tile, 2] = fx.min(size - local_start, span)
     if tid == 0:
         tile_count[0] = tiles_total
         tile_count[1] = rows_total
@@ -353,6 +406,8 @@ def _index_impl(
             tile_count[2] = gates_total
         if fx.const_expr(BM >= BLOCK and not LIGHT_LIMIT):
             tile_count[3] = tails_total
+        if fx.const_expr(GATE_MIN > 0):
+            tile_count[4] = shared_total
 
 
 @flyc.kernel
@@ -391,8 +446,12 @@ def _launch_worklist_impl(
     BM: fx.Constexpr,
     GATE_ROWS: fx.Constexpr,
     LIGHT_LIMIT: fx.Constexpr,
+    BALANCE: fx.Constexpr,
+    GATE_PREFIX: fx.Constexpr,
     stream: fx.Stream,
 ):
+    # The shared prefix must cover all experts in one scan.
+    assert not GATE_PREFIX[0] or E <= SCAN_THREADS
     expert_grid = (fx.ceildiv(E, THREADS), 1, 1)
     route_grid = (fx.ceildiv(R, THREADS), 1, 1)
     block = (THREADS, 1, 1)
@@ -410,6 +469,8 @@ def _launch_worklist_impl(
         BM,
         GATE_ROWS,
         LIGHT_LIMIT,
+        BALANCE,
+        GATE_PREFIX,
     ).launch(grid=(1, 1, 1), block=(SCAN_THREADS, 1, 1), stream=stream)
     _scatter_impl(ids, offsets, cursors, sorted_ids, R, E).launch(
         grid=route_grid, block=block, stream=stream

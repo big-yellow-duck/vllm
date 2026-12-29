@@ -68,6 +68,9 @@ class ShapeConfig:
     long_rows: int = BLOCK
     # LONG can switch down to cooperative tiles before the gate.
     wave_gate_limit: int = 0
+    # Minimum routes per expert for sharing the first cooperative
+    # tiles with gate/up while that projection still has a wave list.
+    gate_prefix_min: int = 0
     # In LONG, route short remainders through paired waves on both projections.
     wave_tail_limit: int = 0
     # Maximum route count that keeps the 128-row cooperative gate; zero means
@@ -89,7 +92,14 @@ class ShapeConfig:
     # Highest average route count for staggered gate reads.
     stagger_gate_limit: int = 0
     down_wave: WaveLayout = WaveLayout()
-    sparse_down_wave: WaveLayout | None = None
+    # Average routes per expert where two 32-row waves can replace 48 + 16.
+    balanced_wave_range: tuple[int, int] | None = None
+    # First token count that amortizes a full BF16 activation table.
+    activation_table_min: int = 0
+    # LONG main tile heights in ascending order of their first token count.
+    long_row_layouts: tuple[tuple[int, int], ...] = ()
+    # MIXED down layouts in ascending order of their first token count.
+    mixed_down_layouts: tuple[tuple[int, WaveLayout], ...] = ()
 
     def schedule(self, tokens: int) -> Schedule:
         for upper, schedule in zip(self.limits[1:], Schedule):
@@ -100,9 +110,14 @@ class ShapeConfig:
     def direct_order(self, tokens: int) -> bool:
         return tokens <= self.limits[0]
 
-    def block_rows(self, schedule: Schedule) -> int:
+    def block_rows(self, schedule: Schedule, tokens: int = 0) -> int:
         if schedule is Schedule.LONG:
-            return self.long_rows
+            rows = self.long_rows
+            for start, height in self.long_row_layouts:
+                if tokens < start:
+                    break
+                rows = height
+            return rows
         if schedule is Schedule.MIXED:
             return self.mixed_rows
         return MMA

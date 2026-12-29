@@ -8,7 +8,7 @@ import flydsl.expr as fx
 
 from vllm.model_executor.layers.fused_moe.activation import MoEActivation
 
-from .config import DOWN, MMA, PALETTE_WORDS, SCALE_CODES, WAVE
+from .config import BF16_VALUES, DOWN, MMA, PALETTE_WORDS, SCALE_CODES, WAVE
 
 
 def _expert_rows(packed, scales, expert):
@@ -29,17 +29,14 @@ def _softcap(x, beta):
     return (z < 2.0**-12).select(x, capped)
 
 
-def _activate_and_mul(gate, up, act):
-    activation, beta, linear_beta = act
-    # Match vLLM's BF16 projection rounding.
-    gate = gate.to(fx.BFloat16).to(fx.Float32)
-    up = up.to(fx.BFloat16).to(fx.Float32)
+def _activation_factors(gate, up, act):
+    activation, beta, linear_beta, _ = act
     if activation == MoEActivation.SITU.value:
         # SiTU uses the original gate for sigmoid and rounds only the product.
         sigmoid = 1.0 / (1.0 + fx.exp2(gate * -math.log2(math.e)))
         if linear_beta > 0:
             up = _softcap(up, linear_beta)
-        return (_softcap(gate, beta) * sigmoid * up).to(fx.BFloat16)
+        return _softcap(gate, beta) * sigmoid, up
     if activation == MoEActivation.SILU.value:
         arg = gate
     elif activation == MoEActivation.GELU_TANH.value:
@@ -49,7 +46,42 @@ def _activate_and_mul(gate, up, act):
     else:
         raise ValueError(f"Unsupported RDNA 3 NVFP4 MoE activation: {activation}")
     value = gate / (1.0 + fx.exp2(arg * -math.log2(math.e)))
-    return (value.to(fx.BFloat16).to(fx.Float32) * up).to(fx.BFloat16)
+    return value.to(fx.BFloat16).to(fx.Float32), up
+
+
+@flyc.kernel
+def _activation_table_impl(table: fx.Tensor, ACT: fx.Constexpr):
+    # Each BF16 bit pattern becomes the high half of one FP32 value.
+    key = fx.block_idx.x * 256 + fx.thread_idx.x
+    x = (key.to(fx.Uint32) << 16).bitcast(fx.Float32)
+    factor, linear = _activation_factors(x, x, ACT)
+    table[key] = factor
+    if fx.const_expr(ACT[0] == MoEActivation.SITU.value and ACT[2] > 0):
+        table[key + BF16_VALUES] = linear
+
+
+@flyc.jit
+def _launch_activation_table_impl(
+    table: fx.Tensor, ACT: fx.Constexpr, stream: fx.Stream
+):
+    _activation_table_impl(table, ACT).launch(
+        grid=(BF16_VALUES // 256, 1, 1), block=(256, 1, 1), stream=stream
+    )
+
+
+def _activate_and_mul(gate, up, act, table=None):
+    # Match vLLM's BF16 projection rounding.
+    activation, _, linear_beta, lookup = act
+    gate = gate.to(fx.BFloat16).to(fx.Float32)
+    up = up.to(fx.BFloat16).to(fx.Float32)
+    if lookup:
+        assert table is not None
+        factor = table[(gate.bitcast(fx.Uint32) >> 16).to(fx.Int32)]
+        if activation == MoEActivation.SITU.value and linear_beta > 0:
+            up = table[BF16_VALUES + (up.bitcast(fx.Uint32) >> 16).to(fx.Int32)]
+    else:
+        factor, up = _activation_factors(gate, up, act)
+    return (factor * up).to(fx.BFloat16)
 
 
 def _fragments(tensor, lane, rows, cols, transpose):
@@ -91,7 +123,7 @@ def _channel(col):
     return col // MMA * MMA + (col % MMA) // 2 + (col % 2) * (MMA // 2)
 
 
-def _write_panel(output, route, col, data, up, start, weight, act, width):
+def _write_panel(output, route, col, data, up, start, weight, act, width, table=None):
     # One lane owns eight consecutive channels of one route.
     op = fx.UniversalCopy128b() if width == 8 else fx.UniversalCopy64b()
     write = fx.make_copy_atom(op, fx.BFloat16)
@@ -103,7 +135,7 @@ def _write_panel(output, route, col, data, up, start, weight, act, width):
             if fx.const_expr(act == DOWN):
                 part[j] = (data[idx] * weight).to(fx.BFloat16)
             else:
-                part[j] = _activate_and_mul(data[idx], up[idx], act)
+                part[j] = _activate_and_mul(data[idx], up[idx], act, table)
         dst = fx.slice(dest, (0, None, route, col // width + chunk))
         fx.copy(write, part, dst)
 

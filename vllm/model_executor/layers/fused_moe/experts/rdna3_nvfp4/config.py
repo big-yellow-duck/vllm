@@ -4,8 +4,18 @@
 import math
 from typing import NamedTuple
 
-# FlyDSL specializes on (activation, gate beta, up beta). Down is ungated.
-DOWN = ("down", 0.0, 0.0)
+
+class Activation(NamedTuple):
+    """Compile-time parameters for gate/up. Down is ungated."""
+
+    name: str
+    beta: float = 0.0
+    linear_beta: float = 0.0
+    lookup: bool = False
+
+
+DOWN = Activation("down")
+BF16_VALUES = 1 << 16
 SCALE_CODES = 256
 PALETTE_WORDS = 4
 MAX_LOCAL_ROUTES = 1024

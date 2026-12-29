@@ -10,12 +10,18 @@ from cachetools import LRUCache
 
 from vllm.model_executor.layers.fused_moe.activation import MoEActivation
 
-from .common import _launch_palette_impl, _output_coordinates
+from .common import (
+    _launch_activation_table_impl,
+    _launch_palette_impl,
+    _output_coordinates,
+)
 from .config import (
+    BF16_VALUES,
     BLOCK_M,
     DOWN,
     TAIL_ROWS,
     THREADS,
+    Activation,
     situ_config_error,
 )
 from .cooperative import _launch_cooperative_impl
@@ -86,13 +92,18 @@ def moe_nvfp4(
         reason = situ_config_error(situ_beta, situ_linear_beta)
         if reason:
             raise ValueError(reason)
-    gate_act = (activation.value, situ_beta or 0.0, situ_linear_beta or 0.0)
     T, H = x.shape
     E, intermediate, TOP_K = w1.size(0), w1.size(1) // 2, topk_ids.size(1)
     if not T:
         return
     shape = H, E, intermediate, TOP_K
     plan = workspace_plan(T, TOP_K, E, H, intermediate)
+    gate_act = Activation(
+        activation.value,
+        situ_beta or 0.0,
+        situ_linear_beta or 0.0,
+        plan.activation_table,
+    )
     R, schedule = plan.routes, plan.schedule
     s1, s2 = s1.view(torch.uint8), s2.view(torch.uint8)
     storage = plan.views(activated, workspace)
@@ -213,6 +224,7 @@ def _schedule(ids, storage, routes, experts, plan, g1, g2, stream):
             rows,
             plan.gate_rows,
             plan.light_limit,
+            plan.balance_waves,
             plan.local_threads,
             stream,
         )
@@ -235,6 +247,8 @@ def _schedule(ids, storage, routes, experts, plan, g1, g2, stream):
             rows,
             plan.gate_rows,
             plan.light_limit,
+            plan.balance_waves,
+            plan.gate_prefix or (0, 0),
             stream,
         )
 
@@ -255,10 +269,19 @@ def _schedule(ids, storage, routes, experts, plan, g1, g2, stream):
 
 def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
     H, E, intermediate, TOP_K = shape
+    if activation.lookup:
+        # Only down needs routing weights. Gate/up reuses that kernel argument
+        # for a table in the contribution buffer, consumed before down runs.
+        capped = (
+            activation.name == MoEActivation.SITU.value and activation.linear_beta > 0
+        )
+        count = 2 * BF16_VALUES if capped else BF16_VALUES
+        weights = storage["parts"].view(torch.float32).view(-1).narrow(0, 0, count)
+        _launch(_launch_activation_table_impl, weights, activation, stream)
     rows, schedule = plan.rows, plan.schedule
     act, table = storage["activated"], storage["palette"]
     ids, tiles, total = storage["sorted_ids"], storage["tiles"], storage["total"]
-    if schedule is Schedule.LONG and not plan.shared_tail:
+    if schedule is Schedule.LONG and not plan.shared_gate:
         rows, tiles, total = plan.gate_rows, storage["gate_tiles"], total[2:]
     if schedule is Schedule.LONG and rows != BLOCK_M:
         _launch(
@@ -270,7 +293,7 @@ def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
             weights,
             ids,
             tiles,
-            total,
+            total[4:] if plan.gate_prefix else total,
             act,
             intermediate,
             H,
@@ -283,7 +306,7 @@ def _gate(x, w1, s1, weights, storage, shape, plan, activation, stream):
             tiles.shape[0],
             stream,
         )
-        if not plan.shared_tail:
+        if not plan.shared_gate:
             return
         rows, tiles, total = plan.gate_rows, storage["gate_tiles"], total[2:]
     if schedule is not Schedule.BATCHED:
@@ -373,66 +396,73 @@ def _down(w2, s2, weights, storage, shape, plan, stream):
         )
         if plan.shared_dots:
             return
-    rows = plan.rows
-    if plan.schedule is Schedule.LONG:
 
-        def cooperative(work, count, height):
-            _launch(
-                _launch_cooperative_impl,
-                act,
-                w2,
-                s2,
-                table[E:],
-                weights,
-                ids,
-                work,
-                count,
-                parts,
-                H,
-                intermediate,
-                TOP_K,
-                DOWN,
-                height,
-                _aligned(act, w2, s2, 2)
-                and (not plan.stream_weights or parts.data_ptr() % 16 == 0),
-                plan.stream_weights,
-                work.shape[0],
-                stream,
-            )
+    def wave(tiles, total, rows):
+        _launch(
+            _launch_wave_impl,
+            act,
+            w2,
+            s2,
+            table[E:],
+            weights,
+            ids,
+            tiles,
+            storage.get("light", tiles),
+            total,
+            parts,
+            H,
+            intermediate,
+            TOP_K,
+            DOWN,
+            _aligned(act, w2, s2, 16 if plan.down_wave.paired else 8)
+            and (not plan.down_wave.transpose or parts.data_ptr() % 8 == 0),
+            rows,
+            plan.schedule is Schedule.MIXED
+            and bool(plan.gate_rows)
+            and not plan.light_down,
+            w2.numel() >= 2**31,
+            plan.down_wave,
+            stream,
+            fixed_strides=plan.down_wave.paired,
+        )
 
-        cooperative(tiles, total, rows)
-        if not plan.shared_tail:
-            cooperative(storage["short_down"], total[3:], TAIL_ROWS)
-            return
-        rows, tiles, total = plan.gate_rows, storage["gate_tiles"], total[2:]
+    if plan.schedule is not Schedule.LONG:
+        wave(tiles, total, plan.rows)
+        return
 
-    _launch(
-        _launch_wave_impl,
-        act,
-        w2,
-        s2,
-        table[E:],
-        weights,
-        ids,
-        tiles,
-        storage.get("light", tiles),
-        total,
-        parts,
-        H,
-        intermediate,
-        TOP_K,
-        DOWN,
-        _aligned(act, w2, s2, 16 if plan.down_wave.paired else 8)
-        and (not plan.down_wave.transpose or parts.data_ptr() % 8 == 0),
-        rows,
-        plan.schedule is Schedule.MIXED
-        and bool(plan.gate_rows)
-        and not plan.light_down,
-        w2.numel() >= 2**31,
-        plan.down_wave,
-        stream,
-        fixed_strides=plan.down_wave.paired,
-    )
+    def cooperative(work, count, height):
+        _launch(
+            _launch_cooperative_impl,
+            act,
+            w2,
+            s2,
+            table[E:],
+            weights,
+            ids,
+            work,
+            count,
+            parts,
+            H,
+            intermediate,
+            TOP_K,
+            DOWN,
+            height,
+            _aligned(act, w2, s2, 2)
+            and (not plan.stream_weights or parts.data_ptr() % 16 == 0),
+            plan.stream_weights,
+            work.shape[0],
+            stream,
+        )
+
+    if plan.gate_prefix:
+        # Each list writes independent routes. In early LONG run the
+        # short down tiles first, before the larger cooperative grid.
+        wave(storage["short_down"], total[3:], plan.gate_rows)
+    cooperative(tiles, total, plan.rows)
+    if plan.shared_tail:
+        wave(storage["gate_tiles"], total[2:], plan.gate_rows)
+    elif not plan.gate_prefix:
+        cooperative(storage["short_down"], total[3:], TAIL_ROWS)
 
 
 @flyc.kernel

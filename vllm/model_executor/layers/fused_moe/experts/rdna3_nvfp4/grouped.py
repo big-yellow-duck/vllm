@@ -288,7 +288,7 @@ def _wave_impl(
                 if row < rows:
                     if fx.const_expr(PAIR):
                         output[first + row, channel] = _activate_and_mul(
-                            values[element], up_values[element], ACT
+                            values[element], up_values[element], ACT, weights
                         )
                     else:
                         route = sorted_ids[first + row]

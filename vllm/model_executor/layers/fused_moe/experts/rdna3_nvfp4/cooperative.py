@@ -18,16 +18,15 @@ from .config import BLOCK, DLC, DOWN, MMA, PALETTE_WORDS, SCALE_CODES, WAVE
 
 
 def _tile_shape(height, act):
-    # A 128-row down tile can stage as many columns as the gate/up pair.
-    # Keep two waves along N and give each wave twice as many columns.
-    row_waves = 4 if height == 128 else 2
-    columns = 2 * BLOCK if height == 128 and act == DOWN else BLOCK
+    # On gfx1100 the main tiles have two waves along N and 32 rows
+    # per wave. Down uses the space reserved for both gate/up planes.
+    row_waves = height // 32 if height >= 128 else 2
+    columns = 2 * BLOCK if height >= 128 and act == DOWN else BLOCK
     return row_waves, columns
 
 
 def _row_in_stage(thread, iteration, threads, steps):
-    stage_row = thread // steps + iteration * (threads // steps)
-    return stage_row
+    return thread // steps + iteration * (threads // steps)
 
 
 @flyc.kernel
@@ -63,13 +62,17 @@ def _cooperative_impl(
     NT = WAVE * RW * CW
     GM = BM // RW
     STEPS = BK // MMA
-    # Each of A and decoded B fits in 16 KiB on the 128-row path.
-    COMPACT = BM == 128 and STREAM_WEIGHTS
+    # Compact A uses 128 bytes per row. Decoded B uses 16 KiB.
+    # All threads reach both barriers, including surplus weight loaders.
+    COMPACT = BM >= 128 and STREAM_WEIGHTS
     TRANSPOSE = ALIGNED and COMPACT and N % BN == 0
     PITCH = BK if COMPACT else BK + 8
     A_LOADS = BM * STEPS // NT
-    B_LOADS = BN * STEPS // NT
     REPS = 2 if PAIR else 1
+    # Each group of STEPS lanes loads one weight row. Treat the gate
+    # and up planes as one strip of REPS * BN rows.
+    STRIPE = NT // STEPS
+    B_LOADS = (REPS * BN + STRIPE - 1) // STRIPE
     tid = fx.thread_idx.x
     lane = tid % WAVE
     wave = tid // WAVE
@@ -119,11 +122,11 @@ def _cooperative_impl(
     # Split each K16 vector into two 128-bit lines. Within a group of
     # eight rows, XOR the row index with the K16 position. This replaces
     # the padding at the end of each LDS row.
-    def lines(tensor):
+    def lines(tensor, height):
         if fx.const_expr(COMPACT):
             return fx.make_view(
                 fx.get_iter(tensor),
-                fx.make_layout((8, 8, 2, STEPS, BM // 8), (1, 8, 64, 128, 8 * BK)),
+                fx.make_layout((8, 8, 2, STEPS, height // 8), (1, 8, 64, 128, 8 * BK)),
             )
         return fx.flat_divide(tensor, (1, MMA))
 
@@ -144,8 +147,8 @@ def _cooperative_impl(
         else:
             fx.copy(vector, fx.slice(view, (0, None, row, step)), reg)
 
-    sa_tiles = lines(sa)
-    sb_tiles = lines(sb)
+    sa_tiles = lines(sa, BM)
+    sb_tiles = lines(sb, REPS * BN)
     sb_words = sb_tiles if COMPACT else fx.flat_divide(sb, (1, 8))
     atom, lhs, rhs, accum, up_accum, owned, values, up_values = _fragments(
         sa, lane, GM, GN, TRANSPOSE
@@ -155,9 +158,9 @@ def _cooperative_impl(
 
     a_rows = fx.make_rmem_tensor(A_LOADS, fx.Int32)
     a_buffer = fx.make_rmem_tensor(A_LOADS * MMA, fx.BFloat16)
-    b_buffer = fx.make_rmem_tensor(B_LOADS * REPS * 8, fx.Uint8)
-    keys = fx.make_rmem_tensor(B_LOADS * REPS, fx.Uint8)
-    lookups = fx.make_rmem_tensor(B_LOADS * REPS * 4, fx.Int32)
+    b_buffer = fx.make_rmem_tensor(B_LOADS * 8, fx.Uint8)
+    keys = fx.make_rmem_tensor(B_LOADS, fx.Uint8)
+    lookups = fx.make_rmem_tensor(B_LOADS * 4, fx.Int32)
     a_dst = fx.flat_divide(a_buffer, (MMA,))
     a_lines = fx.flat_divide(a_buffer, (8,))
     b_dst = fx.flat_divide(b_buffer, (8,))
@@ -166,25 +169,33 @@ def _cooperative_impl(
     row0 = tid // STEPS
 
     def load_chunk(groups, scale_rows, stage):
-        for plane in fx.range_constexpr(REPS):
-            for j in fx.range_constexpr(B_LOADS):
-                offset = n_base + _row_in_stage(tid, j, NT, STEPS)
-                if fx.const_expr(N % BN != 0):
-                    offset = fx.min(offset, N - 1)
-                if fx.const_expr(TRANSPOSE):
-                    offset = _channel(offset)
-                col = plane * N + offset
-                idx = plane * B_LOADS + j
-                source = fx.slice(groups, (0, None, col, stage))
-                fx.copy(load_w, source, fx.slice(b_dst, (None, idx)))
-                if fx.const_expr(BUFFERED):
-                    src = fx.slice(
-                        fx.flat_divide(scale_rows, (1, 1)), (0, None, col, stage)
-                    )
-                    dst = fx.slice(fx.flat_divide(keys, (1,)), (None, idx))
-                    fx.copy(load_scale, src, dst)
-                else:
-                    keys[idx] = scale_rows[col, stage]
+        for idx in fx.range_constexpr(B_LOADS):
+            if fx.const_expr(BN % STRIPE == 0):
+                panel = idx // (BN // STRIPE)
+                offset = n_base + _row_in_stage(tid, idx % (BN // STRIPE), NT, STEPS)
+            else:
+                # A loader stripe can straddle gate and up.
+                row = row0 + idx * STRIPE
+                if fx.const_expr((idx + 1) * STRIPE > REPS * BN):
+                    # Surplus lanes in the last stripe skip the LDS write.
+                    row = fx.min(row, REPS * BN - 1)
+                panel = row // BN if PAIR else 0
+                offset = n_base + row % BN
+            if fx.const_expr(N % BN != 0):
+                offset = fx.min(offset, N - 1)
+            if fx.const_expr(TRANSPOSE):
+                offset = _channel(offset)
+            col = panel * N + offset
+            source = fx.slice(groups, (0, None, col, stage))
+            fx.copy(load_w, source, fx.slice(b_dst, (None, idx)))
+            if fx.const_expr(BUFFERED):
+                src = fx.slice(
+                    fx.flat_divide(scale_rows, (1, 1)), (0, None, col, stage)
+                )
+                dst = fx.slice(fx.flat_divide(keys, (1,)), (None, idx))
+                fx.copy(load_scale, src, dst)
+            else:
+                keys[idx] = scale_rows[col, stage]
         for j in fx.range_constexpr(A_LOADS):
             src = fx.slice(a_groups, (0, None, a_rows[j], stage))
             gathered = fx.slice(a_dst, (None, j))
@@ -209,10 +220,22 @@ def _cooperative_impl(
                 load_chunk(groups, scale_rows, stage)
 
     def lookup(expert):
-        for item in fx.range_constexpr(B_LOADS * REPS):
+        for item in fx.range_constexpr(B_LOADS):
             key = fx.Int32(keys[item]) & 255
             source = fx.slice(palette_rows, (0, 0, None, expert, key, 0))
             fx.copy(load_palette, source, fx.slice(t_dst, (None, item)))
+
+    def decode(words, item, row):
+        cached = fx.make_rmem_tensor(4, fx.Int32)
+        for q in fx.range_constexpr(4):
+            cached[q] = lookups[item * 4 + q]
+        entry = cached.load().bitcast(fx.Uint32)
+        for word in fx.range_constexpr(2):
+            vals = _decode_word(words[item * 2 + word], entry)
+            tmp = fx.make_rmem_tensor(8, fx.BFloat16)
+            tmp.store(vals)
+            dest = get_line(sb_words, row, chunk, word)
+            fx.copy(vector, tmp, dest)
 
     def stage_values():
         for j in fx.range_constexpr(A_LOADS):
@@ -225,17 +248,13 @@ def _cooperative_impl(
                 dest = fx.slice(sa_tiles, (0, None, row, chunk))
                 fx.copy(vector, fx.slice(a_dst, (None, j)), dest)
         words = b_buffer.load().bitcast(fx.Uint32)
-        for item in fx.range_constexpr(B_LOADS * REPS):
-            cached = fx.make_rmem_tensor(4, fx.Int32)
-            for q in fx.range_constexpr(4):
-                cached[q] = lookups[item * 4 + q]
-            entry = cached.load().bitcast(fx.Uint32)
-            for word in fx.range_constexpr(2):
-                vals = _decode_word(words[item * 2 + word], entry)
-                tmp = fx.make_rmem_tensor(8, fx.BFloat16)
-                tmp.store(vals)
-                dest = get_line(sb_words, row0 + item * (NT // STEPS), chunk, word)
-                fx.copy(vector, tmp, dest)
+        for item in fx.range_constexpr(B_LOADS):
+            row = row0 + item * STRIPE
+            if fx.const_expr((item + 1) * STRIPE <= REPS * BN):
+                decode(words, item, row)
+            else:
+                if row < REPS * BN:
+                    decode(words, item, row)
 
     def project_group(step, plane, result):
         for band in fx.range_constexpr(GN // MMA):
@@ -258,7 +277,7 @@ def _cooperative_impl(
             project_group(step, 0, accum)
             if fx.const_expr(PAIR):
                 project_group(step, 1, up_accum)
-            if fx.const_expr(STREAM_WEIGHTS and BM == 128):
+            if fx.const_expr(STREAM_WEIGHTS and BM >= 128):
                 # Limit live fragments by interleaving LDS reads and WMMA.
                 for _ in fx.range_constexpr(2):
                     fx.rocdl.sched_group_barrier(0x100, 8, 0)
@@ -266,7 +285,7 @@ def _cooperative_impl(
 
     def compute_rows(rows, begin, end):
         # All waves fill LDS and reach both barriers, including inactive rows.
-        if fx.const_expr(PAIR or BM == 128):
+        if fx.const_expr(PAIR or BM >= 128):
             if m_offset < rows:
                 compute(begin, end)
         else:
@@ -347,6 +366,7 @@ def _cooperative_impl(
                             weight,
                             ACT,
                             8,
+                            weights,
                         )
         elif fx.const_expr(N % BN == 0 and (not PAIR or STREAM_WEIGHTS)):
             # C owns the same rows in all 16-column panels. Check each
@@ -370,7 +390,7 @@ def _cooperative_impl(
                         channel = n_base + n_offset + fx.get_scalar(owned[element][1])
                         if fx.const_expr(PAIR):
                             output[first + row, channel] = _activate_and_mul(
-                                values[element], up_values[element], ACT
+                                values[element], up_values[element], ACT, weights
                             )
                         else:
                             output[routes[i], channel] = (
@@ -383,7 +403,7 @@ def _cooperative_impl(
                 if (row < rows) & (channel < N):
                     if fx.const_expr(PAIR):
                         output[first + row, channel] = _activate_and_mul(
-                            values[element], up_values[element], ACT
+                            values[element], up_values[element], ACT, weights
                         )
                     else:
                         route = sorted_ids[first + row]

@@ -178,10 +178,14 @@ For example, consider hidden size 2048, intermediate size 768 per partition,
 128 experts and top-k 8. Both GPUs use 48-row tiles for `MIXED`. In `LONG`,
 the down projection switches to cooperative tiles first.
 
-| GPU | `STRIPS` | `BATCHED` | `MIXED` | `LONG` with wave-level gate/up | `LONG` with cooperative gate/up |
+| GPU | `STRIPS` | `BATCHED` | `MIXED` | Early `LONG` | Shared `LONG` |
 | --- | --- | --- | --- | --- | --- |
-| `gfx1100` | 1–2 | 3–64 | 65–1536 | 1537–3712 | 3713+ |
+| `gfx1100` | 1–2 | 3–64 | 65–1536 | 1537–2815 | 2816+ |
 | `gfx1151` | 1–12 | 13–104 | 105–319 | 320–1280 | 1281+ |
+
+In early `LONG`, gate/up uses waves on `gfx1151`. On `gfx1100` it can
+share cooperative down tiles for busy experts. The last column covers
+batches where both projections use cooperative tiles for the main work.
 
 For this shape on `gfx1100`, `STRIPS` decodes scales in the projection kernels
 and sums the top-k contributions in the down kernel. Both projections in
@@ -206,29 +210,54 @@ values.
 
 In `MIXED`, both 2048-wide shapes use one list of 48-row matrix tiles
 for gate/up and down. Each expert's last tile runs only the required
-16-row bands. The two halves of each wave share decoded weights. Gate/up
-shares a scale table across eight waves through 16 routes per expert on
-average, then four waves. With a single matrix list, one workgroup can
-index up to 8192 routes while other workgroups prepare the scale tables.
-Larger batches use a global histogram and scan.
+16-row bands. The two halves of each wave share decoded weights. Through
+16 routes per expert on average, a single gate/up wave reads the scale
+table directly. Above that threshold, four waves share a copy in local
+memory. With a single matrix list, one workgroup can index up to 8192
+routes while other workgroups prepare the scale tables. Larger batches
+use a global histogram and scan.
 
-For both 2048-wide shapes, gate workgroups spread their reads over the
-input dimension through 48 routes per expert on average. This covers up
-to 768 tokens with 128 experts and 1536 tokens with 256 experts. The
-starting position advances every 64 output columns, so reordering routes
-within an expert preserves the accumulation order. Wave-level down
+At 40–72 route slots per expert on average, all five measured
+`gfx1100` shapes balance pairs of wave tiles. When a list assigns
+49–64 rows to one expert, the first wave takes 32 rows and the
+second takes 17–32. This keeps the same number of tiles and matrix
+operations while giving each wave two active 16-row bands. The same
+rule applies to a shared wave tail in `LONG`.
+
+Gate workgroups spread their reads over the input dimension throughout
+`MIXED`, up to 96 routes per expert on average. This covers up to 1536
+tokens with 128 experts and 3072 tokens with 256 experts. The starting
+position advances every 64 output columns, so reordering routes within
+an expert preserves the accumulation order. Wave-level down
 kernels compute transposed tiles so each lane can write eight consecutive
 channels for one route. Above 96 routes per expert on average, down
 switches to cooperative tiles of 128 rows and 128 output columns.
 
-At 3713 tokens and above, both projections use the same two lists. Each
-expert gets cooperative tiles for full groups of 128 rows. A remainder of
-1–96 rows uses one or two 48-row wave tiles. A larger remainder gets one
-more cooperative tile. The 2048 × 512 shape with 256 experts starts
-sharing these lists at 7169 tokens. Aligned 128-row tiles transpose the
-matrix product so each lane writes eight consecutive channels. The input
-and decoded weights use 32 KiB of shared memory per workgroup. An XOR of
-the row and K position replaces padding in shared memory.
+During early `LONG` on these two shapes, the worklist builder puts
+128-row tiles for experts with at least 224 routes at the front of the
+down list if those tiles can hold at least a third of all route slots.
+Gate/up consumes this prefix and uses 48-row waves for the remaining
+rows. Below that threshold, waves handle all of gate/up. The GPU checks
+both thresholds on each graph replay without a host synchronization.
+
+Down runs its short waves before the cooperative tiles. When the prefix
+is active, an expert can use one or two waves for a remainder of 1–96
+rows. Without a prefix, only experts with at most 128 routes can use two
+waves.
+
+The 2048 × 768 shape starts sharing both lists between projections at
+2816 tokens. The 2048 × 512 shape starts at 5632 tokens. One list holds
+cooperative tiles. The other covers remainders of 1–96 rows with one or
+two 48-row wave tiles. Larger remainders use one more cooperative tile.
+
+When both lists are shared, the two shapes use a 256-row cooperative tile. This
+covers an expert with about 176 routes in one tile. As the average
+approaches 256 routes per expert, the selector returns to 128 rows.
+The 2048 × 768 shape switches back at 3713 tokens and the 2048 × 512
+shape at 7169 tokens. Aligned 128-row tiles transpose the matrix product
+so each lane writes eight consecutive channels. The input and decoded
+weights use 32 KiB of shared memory per workgroup. An XOR of the row
+and K position replaces padding in shared memory.
 
 For hidden size 2560, intermediate size 640, 512 experts and top-k 10 on
 `gfx1100`, the two projections share dot tiles through 40 tokens after
@@ -237,8 +266,20 @@ experts with up to five routes. An expert with four or five routes needs
 two tiles. Both projections use matrix operations for busier experts.
 At 97–1536 tokens both projections share a single matrix list. The down
 projection uses four waves per workgroup and transposed tiles. Above
-1536 tokens both projections share the 128-row and 48-row lists described
-above.
+1536 tokens both projections share a cooperative list and a 48-row wave
+list. The main tile height depends on how many route slots each expert
+would receive under even routing.
+
+| First token count | 1537 | 9012 | 11879 | 15156 | 18023 | 22938 | 29492 | 34407 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main rows | 128 | 192 | 256 | 320 | 192 | 256 | 320 | 256 |
+
+The 192-row tile can cover an expert with roughly 192 routes in one
+workgroup. Near 384 routes it takes two workgroups. The same pattern
+applies to 320 rows near 320 and 640 routes. Each wave covers 32 rows.
+The 192- and 320-row workgroups use 384 and 640 threads respectively.
+The final group of weight loaders can have surplus lanes. They read
+a valid weight row and skip the corresponding shared-memory write.
 
 The 2816 × 704 shape with 128 experts and top-k 8 on `gfx1100` uses its own
 cutoff. At 41–80 tokens both projections use four-row dot tiles for
@@ -248,6 +289,50 @@ processes two 64-element K windows per loop on both 16-row and 48-row
 tiles. The last of the eleven windows runs separately. This shape starts
 sharing the two long-batch lists at 1601 tokens. For the 2304 × 1152
 shape with 128 experts and top-k 8, sharing starts at 1537 tokens.
+
+On `gfx1100`, both of these shapes use transposed down tiles at 384–1536
+tokens. Each lane writes eight consecutive channels for one route. The
+2816 × 704 shape keeps packed weights cached through 895 tokens and
+streams them from 896 tokens. The 2304 × 1152 shape streams packed
+weights throughout this range. The wave tails in `LONG` keep their own
+layout.
+
+On `gfx1100`, gate/up uses an activation lookup table starting at
+the token counts below. Each call fills one FP32 entry per BF16 gate
+value. SiTU with a positive linear cap also fills a second table for
+the up projection. The tables preserve the same projection
+rounding as the inline calculation. They use 256 or 512 KiB at the start
+of the existing contribution buffer. Down overwrites this space after
+gate/up finishes, so graph replay needs no additional workspace.
+
+At high route density, both projections use 256 rows per cooperative
+tile on `gfx1100`, with the 320-row interval above for 2560 × 640.
+Density is the average number of route slots per expert,
+`tokens × top_k / experts`. The selector uses token counts available
+at graph capture. The GPU assigns tiles from the actual expert counts
+on each replay.
+
+| Hidden × intermediate | Experts | Top-k | First lookup batch (tokens) | High density (slots per expert) | First high-density batch (tokens) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2048 × 512 | 256 | 8 | 3073 | 960 | 30720 |
+| 2048 × 768 | 128 | 8 | 1537 | 960 | 15360 |
+| 2304 × 1152 | 128 | 8 | 512 | 448 | 7168 |
+| 2560 × 640 | 512 | 10 | 7168 | 448 | 22938 |
+| 2816 × 704 | 128 | 8 | 1601 | 960 | 15360 |
+
+A 256-row tile uses 512 threads and loads the gate and up planes in
+one pass. The activation tile uses 128 bytes of shared memory per
+row and the decoded weights use 16 KiB. This gives totals of 32, 40,
+48 and 56 KiB for 128, 192, 256 and 320 rows. The same 48-row wave
+tiles handle remainders of up to 96 routes per expert. A larger
+remainder uses one more cooperative tile.
+
+Before graph capture, the shared lists reserve space using the total
+number of route slots. A main tile needs at least 97 routes. Only
+one main tile per expert can be partial. For the wave list, an expert
+needs one route for its first tile and 49 for its second. These bounds
+limit both workspace size and the number of empty workgroups launched
+when the routes change during replay.
 
 A route is one token paired with one selected expert. By default, `STRIPS`
 uses route-major block order for up to three tokens and striped order for
