@@ -645,21 +645,59 @@ __global__ __launch_bounds__(Waves * 32) void verify(
   } while (Queries > 1 && base < limit);
 }
 
+constexpr int Gfx1100RepairWaves = 16;
+
 template <class T>
 __global__ void finish_prefill(float* out, Activation query, Activation key,
                                Activation value, PagedCache cache,
                                const int32_t* table, int64_t stride,
                                const int32_t* starts, const int32_t* lengths,
                                int requests, const uint32_t* sgn, float scale) {
+#if defined(__gfx1100__)
+  constexpr int Waves = Gfx1100RepairWaves;
+  const int wave = threadIdx.x / 32, lane = threadIdx.x % 32;
+  const int row = blockIdx.x * Waves + wave;
+#else
   int row = blockIdx.x * 4 + threadIdx.x / 32, lane = threadIdx.x % 32;
+#endif
   float v[4];
   bool safe = rotate<T>(v, query, row, sgn, scale);
 #pragma unroll
   for (int i = 0; i < 4; i++) v[i] = out[int64_t(row) * Head + lane + i * 32];
+#if defined(__gfx1100__)
+  // One outlier can otherwise leave a single wave scanning the whole
+  // prefix. Check one row per wave, then split each repair across the
+  // workgroup. All waves must visit the same set of rows in the same order.
+  __shared__ unsigned failed[Waves];
+  __shared__ float partials[Waves * Reduction::Stride];
+  const bool repair = !safe || !safe_output(v);
+  if (!lane) failed[wave] = repair;
+  matrix_lds_barrier();
+  unsigned mask = __builtin_amdgcn_ballot_w32(lane < Waves && failed[lane]);
+  while (mask) {
+    const int current = blockIdx.x * Waves + __ffs(mask) - 1;
+    scalar_row<Layout, T, true, false, true>(
+        out, partials, query, key, value, cache, table, stride, starts, lengths,
+        requests, sgn, scale, current / Heads, current % Heads, wave, Heads,
+        Waves, lane);
+    matrix_lds_barrier();
+    if (!wave) {
+      Reduction r;
+      r.reduce(partials, Waves, lane);
+      const float inv = r.mass > 0.f ? 1.f / r.mass : 0.f;
+  #pragma unroll
+      for (int i = 0; i < 4; ++i)
+        out[int64_t(current) * Head + lane + 32 * i] = r.values[i] * inv;
+    }
+    mask &= mask - 1;
+    matrix_lds_barrier();
+  }
+#else
   if (!safe || !safe_output(v))
     scalar_row<Layout, T, true>(out, nullptr, query, key, value, cache, table,
                                 stride, starts, lengths, requests, sgn, scale,
                                 row / Heads, row % Heads, 0, Heads, 1, lane);
+#endif
 }
 
 __device__ __forceinline__ int visible_start(int window, int prefix) {
@@ -850,7 +888,7 @@ int TiledPrefill<Waves>::launch(float* out, _Float16* tiles, Activation query,
                                 const int32_t* lengths, const uint32_t* signs,
                                 int requests, int tokens, int buffers,
                                 int capacity, float scale, int dtype,
-                                hipStream_t stream) {
+                                bool gfx1100, hipStream_t stream) {
   auto* data = reinterpret_cast<H8*>(tiles);
   auto launch = [&]<class T>() {
     // Bound transient storage independently of the number of prompts.
@@ -864,9 +902,11 @@ int TiledPrefill<Waves>::launch(float* out, _Float16* tiles, Activation query,
           out, query, data, starts, lengths, requests, capacity, cache.window,
           first, active, tokens, scale);
     }
-    d128::finish_prefill<T><<<tokens * 8, 128, 0, stream>>>(
-        out, query, key, value, cache, table, stride, starts, lengths, requests,
-        signs, scale);
+    const int waves = gfx1100 ? d128::Gfx1100RepairWaves : 4;
+    d128::finish_prefill<T>
+        <<<tokens*(d128::Heads / waves), waves * 32, 0, stream>>>(
+            out, query, key, value, cache, table, stride, starts, lengths,
+            requests, signs, scale);
   };
   if (dtype)
     launch.template operator()<hip_bfloat16>();

@@ -2098,7 +2098,14 @@ def test_rdna_d128_ragged_prefill_replay(window, activation):
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph):
         call()
-    for _ in range(2):
+    for replay in range(2):
+        if replay:
+            # Several heads in one workgroup need FP32 repair on replay.
+            # The first row now sees seven keys, leaving empty repair splits.
+            # The last row also exercises the other KV head on a long prefix.
+            concentrated = (4 * sq.signs(128, str(q.device))).to(q.dtype)
+            q[0, [0, 7, 15]] = concentrated
+            q[-1, [16, 17, 31]] = -concentrated
         out.fill_(torch.nan)
         tiles.fill_(torch.nan)
         graph.replay()

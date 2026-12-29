@@ -318,7 +318,7 @@ __device__ void split_range(PagedCache cache, int req, int length, int split,
   begin = first + split * width;
   end = min(last, begin + width);
 }
-template <class F, class T, bool P, bool Shuffle = false>
+template <class F, class T, bool P, bool Shuffle = false, bool LocalRow = false>
 __device__ void scalar_row(float* out, float* partials, Activation query,
                            Activation key, Activation value, PagedCache cache,
                            const int32_t* table, int64_t stride,
@@ -370,10 +370,16 @@ __device__ void scalar_row(float* out, float* partials, Activation query,
     transform<F, F::VWhole>(packed, lane);
     signs<F>(packed, sgn, lane);
   }
-  float* dst = splits == 1
-                   ? out + (int64_t(q) * heads + head) * F::D
-                   : partials + ((int64_t(q) * heads + head) * splits + split) *
-                                    (F::D + 2);
+  // A workgroup repairing one row at a time reuses its split buffer in LDS.
+  float* dst;
+  if constexpr (LocalRow) {
+    dst = partials + split * (F::D + 2);
+  } else {
+    dst = splits == 1
+              ? out + (int64_t(q) * heads + head) * F::D
+              : partials +
+                    ((int64_t(q) * heads + head) * splits + split) * (F::D + 2);
+  }
 #pragma unroll
   for (int i = 0; i < F::VL; ++i) {
     int l = F::logical(lane + 32 * i);

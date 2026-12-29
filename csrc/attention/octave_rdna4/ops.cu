@@ -316,16 +316,17 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
             reinterpret_cast<uintptr_t>(tiles->const_data_ptr()) % 16 == 0,
         "Expected aligned FP16 staging with a multiple of 32 keys");
     if (x.tokens == 0) return;
-    const auto launch = (window || x.tokens <= 128) && !on_gfx1100()
+    const bool gfx1100 = on_gfx1100();
+    const auto launch = (window || x.tokens <= 128) && !gfx1100
                             ? geometry::TiledPrefill<4>::launch
                             : geometry::TiledPrefill<8>::launch;
-    check_launch(launch(x.out,
-                        static_cast<_Float16*>(tiles->mutable_data_ptr()),
-                        x.query, k, v, x.cache, x.table, block_table.stride(0),
-                        vector_data<int32_t>(starts, requests + 1, device),
-                        vector_data<int32_t>(lengths, requests, device),
-                        x.signs, requests, x.tokens, buffers, capacity, scale,
-                        x.dtype, get_current_cuda_stream(device.index())));
+    check_launch(
+        launch(x.out, static_cast<_Float16*>(tiles->mutable_data_ptr()),
+               x.query, k, v, x.cache, x.table, block_table.stride(0),
+               vector_data<int32_t>(starts, requests + 1, device),
+               vector_data<int32_t>(lengths, requests, device), x.signs,
+               requests, x.tokens, buffers, capacity, scale, x.dtype, gfx1100,
+               get_current_cuda_stream(device.index())));
     return;
   }
   if (!causal)

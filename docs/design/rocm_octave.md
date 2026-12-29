@@ -260,7 +260,10 @@ Normalized queries can have large individual components. The D128
 kernel checks the magnitude of the rotated query used with packed keys.
 For raw keys, large FP16 and BF16 query values that fit FP16 can be used
 directly with FP32 accumulation. Rows outside the supported numerical range
-are recomputed in FP32.
+are recomputed in FP32. On gfx1100, the tiled prefill checks 16 heads per
+workgroup. If one or more heads need repair, all 16 waves partition the
+visible keys of each flagged row and merge the FP32 results in LDS. This
+avoids leaving a single wave to scan a long prefix.
 
 ## Results
 
@@ -303,12 +306,12 @@ query tokens.
 
 | Full context | Decode, 1 token | Verify, 16 tokens | Prefill, 1,024 tokens |
 | ---: | ---: | ---: | ---: |
-| 2,048 | 8.6 | 21.3 | 336 |
-| 32,768 | 24.3 | 157 | 6,451 |
-| 262,144 | 133 | 1,065 | 52,762 |
+| 2,048 | 8.5 | 21.1 | 335 |
+| 32,768 | 24.0 | 155 | 6,444 |
+| 262,144 | 131 | 1,064 | 52,249 |
 
 With a 2,048-token sliding window at 262,144 tokens, the same calls
-took 8.1, 20.1 and 468 microseconds. These are repeated calls over the
+took 8.0, 19.6 and 468 microseconds. These are repeated calls over the
 same pages. End-to-end generation also includes weight projections and
 other model operations.
 
