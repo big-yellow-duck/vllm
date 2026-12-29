@@ -3,8 +3,9 @@
 """Octave attention backend for AMD GPUs (native kernels: HIP or FlyDSL).
 
 KV cache format and reference: `vllm/v1/attention/ops/rocm_octave.py`.
-RDNA3/CDNA3 use the kernel tiers in `csrc/attention/octave_attn.cu`.
-RDNA4 uses `rocm_octave_rdna4_attn.py`. See `docs/design/rocm_octave.md`.
+RDNA3/CDNA3 D256 use the kernel tiers in `csrc/attention/octave_attn.cu`.
+RDNA4 and gfx1100 D128 use `rocm_octave_rdna4_attn.py`.
+See `docs/design/rocm_octave.md`.
 
 Decode, MTP verification and short continuation chunks (every request with
 at most `_DECODE_MAX_QUERY_LEN` query tokens) run the split-KV decode

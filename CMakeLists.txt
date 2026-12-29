@@ -848,15 +848,18 @@ if(VLLM_GPU_LANG STREQUAL "CUDA" OR VLLM_GPU_LANG STREQUAL "HIP")
       )
     endif()
 
-    # RDNA4 Octave ops: bindings and host code here, kernels in the
-    # octave_rdna4 object library below.
+    # D128 shares the dense bindings across gfx1100 and RDNA4.
     set(VLLM_OCTAVE_RDNA4_ARCHES)
     foreach(_arch IN LISTS VLLM_GPU_ARCHES)
       if(_arch STREQUAL "gfx1200" OR _arch STREQUAL "gfx1201")
         list(APPEND VLLM_OCTAVE_RDNA4_ARCHES ${_arch})
       endif()
     endforeach()
-    if(VLLM_OCTAVE_RDNA4_ARCHES)
+    set(VLLM_OCTAVE_D128_ARCHES ${VLLM_OCTAVE_RDNA4_ARCHES})
+    if("gfx1100" IN_LIST VLLM_GPU_ARCHES)
+      list(APPEND VLLM_OCTAVE_D128_ARCHES gfx1100)
+    endif()
+    if(VLLM_OCTAVE_D128_ARCHES)
       list(APPEND VLLM_STABLE_EXT_SRC
         "csrc/attention/octave_rdna4/torch_bindings.cpp"
         "csrc/attention/octave_rdna4/ops.cu")
@@ -1018,10 +1021,23 @@ if(VLLM_GPU_LANG STREQUAL "CUDA" OR VLLM_GPU_LANG STREQUAL "HIP")
       "${CMAKE_CURRENT_BINARY_DIR}/csrc/attention/octave_decode_mfma_cdna.hip"
       PROPERTIES COMPILE_FLAGS "-mllvm -amdgpu-mfma-vgpr-form")
   endif()
+  if(VLLM_OCTAVE_D128_ARCHES)
+    add_library(octave_d128 OBJECT "csrc/attention/octave_rdna4/geometry_128.hip")
+    set_target_properties(octave_d128 PROPERTIES
+      HIP_STANDARD 20
+      HIP_STANDARD_REQUIRED ON
+      HIP_ARCHITECTURES "${VLLM_OCTAVE_D128_ARCHES}"
+      POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(octave_d128 PRIVATE --offload-compress)
+    target_link_libraries(_C PRIVATE octave_d128)
+    message(STATUS "Building D128 Octave ops for ${VLLM_OCTAVE_D128_ARCHES}")
+    if(NOT VLLM_OCTAVE_RDNA4_ARCHES)
+      target_compile_definitions(_C PRIVATE VLLM_OCTAVE_D128_ONLY)
+    endif()
+  endif()
   if(VLLM_OCTAVE_RDNA4_ARCHES)
     # Compile the native HIP kernels only for RDNA4 in multi-arch builds.
     add_library(octave_rdna4 OBJECT
-      "csrc/attention/octave_rdna4/geometry_128.hip"
       "csrc/attention/octave_rdna4/geometry_256.hip"
       "csrc/attention/octave_rdna4/decode.hip"
       "csrc/attention/octave_rdna4/prefill.hip"

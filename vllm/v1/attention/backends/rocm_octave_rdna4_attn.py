@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Independent gfx1200/gfx1201 Octave kernels and vLLM serving adapter."""
+"""Dense Octave adapter for RDNA4 and gfx1100 D128."""
 
 from functools import lru_cache
 
@@ -16,6 +16,7 @@ from vllm.v1.attention.backend import (
 )
 from vllm.v1.attention.backends.rocm_octave_attn import (
     _DECODE_MAX_QUERY_LEN,
+    RocmOctaveAttentionBackend,
     RocmOctaveMetadata,
     RocmOctaveMetadataBuilder,
 )
@@ -100,7 +101,7 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
             or attn_type != "decoder"
         ):
             raise NotImplementedError(
-                "ROCM_OCTAVE (RDNA4) supports dense decoder attention "
+                "ROCM_OCTAVE (dense) supports dense decoder attention "
                 "without ALiBi, sinks or soft caps"
             )
         if sliding_window is not None and sliding_window <= 0:
@@ -109,7 +110,7 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
         self.num_heads = num_heads
         self.num_kv_heads = num_kv_heads or num_heads
         if num_heads <= 0 or self.num_kv_heads <= 0 or num_heads % self.num_kv_heads:
-            raise ValueError("ROCM_OCTAVE (RDNA4) requires an integer GQA ratio")
+            raise ValueError("ROCM_OCTAVE (dense) requires an integer GQA ratio")
         self.head_size, self.scale = head_size, float(scale)
         self.kv_cache_dtype = kv_cache_dtype
         self.kv_sharing_target_layer_name = kv_sharing_target_layer_name
@@ -137,7 +138,7 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
         self.engine = _engine(head_size, rope_dim, arch)
         self._sign_words: torch.Tensor | None = None
         logger.debug_once(
-            "ROCM_OCTAVE (RDNA4): native HIP %s, D=%d RoPE=%d, Q=%d KV=%d, %s",
+            "ROCM_OCTAVE (dense): native HIP %s, D=%d RoPE=%d, Q=%d KV=%d, %s",
             arch,
             head_size,
             rope_dim,
@@ -251,7 +252,7 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
                 tiles=buffers[1],
             )
         elif path == "streamed":
-            logger.debug_once("ROCM_OCTAVE (RDNA4) prefill reads packed prefix tiles")
+            logger.debug_once("ROCM_OCTAVE (dense) prefill reads packed prefix tiles")
             self.engine.prefill_streamed(
                 query,
                 key,
@@ -262,7 +263,7 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
                 scale=self.scale,
             )
         elif path == "expanded":
-            logger.debug_once("ROCM_OCTAVE (RDNA4) prefill uses native FP16 WMMA")
+            logger.debug_once("ROCM_OCTAVE (dense) prefill uses native FP16 WMMA")
             self.engine.prefill_expanded(
                 query,
                 key,
@@ -322,7 +323,7 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
     ) -> torch.Tensor:
         assert output is not None
         if output_scale is not None or output_block_scale is not None:
-            raise NotImplementedError("ROCM_OCTAVE (RDNA4) does not fuse output quant")
+            raise NotImplementedError("ROCM_OCTAVE (dense) does not fuse output quant")
         if attn_metadata is None:
             self._reserve_workspace()
             self._signs(query.device)
@@ -361,3 +362,27 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
                 non_causal_lens=None if md.causal else md.seq_lens[nd:reqs],
             )
         return output
+
+
+class Gfx1100OctaveD128Backend(RocmOctaveAttentionBackend):
+    """Use the dense adapter for D128 while D256 keeps its RDNA3 kernels."""
+
+    @classmethod
+    def get_supported_head_sizes(cls) -> list[int]:
+        return [128]
+
+    @classmethod
+    def supports_sliding_window(cls) -> bool:
+        return True
+
+    @classmethod
+    def supports_non_causal(cls) -> bool:
+        return True
+
+    @staticmethod
+    def get_impl_cls() -> type[RocmOctaveRdna4AttentionImpl]:
+        return RocmOctaveRdna4AttentionImpl
+
+    @staticmethod
+    def get_builder_cls() -> type[RocmOctaveRdna4MetadataBuilder]:
+        return RocmOctaveRdna4MetadataBuilder

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string_view>
 
 #include "kernels.h"
 #include "../../torch_utils.h"
@@ -36,9 +37,13 @@ Activation activation(const Tensor& tensor, const Device& device,
 
 PagedCache paged_cache(const Tensor& tensor, const Device& device, int64_t fmt,
                        int dim = kHeadDim) {
+#ifdef VLLM_OCTAVE_D128_ONLY
+  const int slot_bytes = geometry::slot_bytes_128(fmt);
+#else
   const int slot_bytes =
       dim == 128 ? geometry::slot_bytes_128(fmt) : cache_slot_bytes(fmt);
-  STD_TORCH_CHECK(slot_bytes > 0, "Unsupported RDNA4 Octave format ", fmt);
+#endif
+  STD_TORCH_CHECK(slot_bytes > 0, "Unsupported dense Octave format ", fmt);
   STD_TORCH_CHECK(
       tensor.device() == device && tensor.scalar_type() == ScalarType::Byte &&
           tensor.dim() == 4 && tensor.size(3) == slot_bytes &&
@@ -126,7 +131,7 @@ AttentionInputs attention_inputs(const Tensor& out, const Tensor& query,
   const auto tokens = query.size(0), heads = query.size(1);
   STD_TORCH_CHECK(heads > 0 && heads % pages.heads == 0 && splits >= 1 &&
                       splits <= max_splits,
-                  "Invalid RDNA4 Octave GQA group or split count");
+                  "Invalid dense Octave GQA group or split count");
   check_buffer(out, query.sizes(), ScalarType::Float, device);
   float* partials = nullptr;
   if (splits > 1) {
@@ -158,25 +163,42 @@ void check_chunk(const Tensor& key, const Tensor& value, const Tensor& table,
 }
 
 void check_launch(int status) {
-  STD_TORCH_CHECK(status == hipSuccess, "RDNA4 Octave launch failed: ",
+  STD_TORCH_CHECK(status == hipSuccess, "Dense Octave launch failed: ",
                   hipGetErrorString(static_cast<hipError_t>(status)));
 }
 
 int dense_dim(const Tensor& x, bool geometry) {
+#ifdef VLLM_OCTAVE_D128_ONLY
+  STD_TORCH_CHECK(x.dim() == 3 && geometry && x.size(2) == 128,
+                  "gfx1100 dense Octave requires D128");
+#else
   STD_TORCH_CHECK(
       x.dim() == 3 && (x.size(2) == kHeadDim || (geometry && x.size(2) == 128)),
       "Unsupported RDNA4 Octave head dimension");
+#endif
   return x.size(2);
+}
+
+bool on_gfx1100() {
+#ifdef VLLM_OCTAVE_D128_ONLY
+  return true;
+#elif defined(VLLM_ROCM_GFX1100)
+  return std::string_view(get_device_prop()->gcnArchName)
+      .starts_with("gfx1100");
+#else
+  return false;
+#endif
 }
 
 auto grouped_decode_kernel(int tokens, int64_t requests, int64_t splits,
                            const PagedCache& cache) {
   using geometry::GroupedDecode;
   if (cache.non_causal_lens) return GroupedDecode<4, true>::launch;
-  if (tokens < 8 * requests) return GroupedDecode<1>::launch;
+  if (tokens < 8 * requests)
+    return on_gfx1100() ? GroupedDecode<2>::launch : GroupedDecode<1>::launch;
   // Prefer 16-position tiles for complete groups of 32 workgroups.
   const int64_t blocks = requests * cache.heads * splits;
-  if (tokens == 16 * requests && blocks % 32 == 0)
+  if (tokens == 16 * requests && blocks % 32 == 0 && !on_gfx1100())
     return GroupedDecode<16>::launch;
   return GroupedDecode<8>::launch;
 }
@@ -197,9 +219,13 @@ void cache_store(const Tensor& key, const Tensor& value, const Tensor& cache,
                       key.size(1) == pages.heads && tokens <= key.size(0),
                   "Cache head count or slot count does not match K/V");
   const torch::stable::accelerator::DeviceGuard guard(device.index());
+#ifdef VLLM_OCTAVE_D128_ONLY
+  const auto launch = geometry::Dense<128>::launch_store;
+#else
   const auto launch = dim == 128     ? geometry::Dense<128>::launch_store
                       : use_geometry ? geometry::Dense<256>::launch_store
                                      : launch_store;
+#endif
   check_launch(launch(
       k, v, pages, vector_data<int64_t>(slot_mapping, tokens, device),
       sign_words(signs, device, dim), tokens, dtype == ScalarType::BFloat16,
@@ -244,9 +270,13 @@ void decode(const Tensor& out, const Tensor& query, const Tensor& cache,
                         splits, scale, x.dtype, stream));
     return;
   }
+#ifdef VLLM_OCTAVE_D128_ONLY
+  const auto launch = geometry::Dense<128>::launch_decode;
+#else
   const auto launch = dim == 128     ? geometry::Dense<128>::launch_decode
                       : use_geometry ? geometry::Dense<256>::launch_decode
                                      : launch_decode;
+#endif
   check_launch(launch(x.out, x.partials, x.query, x.cache, x.table,
                       block_table.stride(0), map, lengths, x.signs, x.tokens,
                       x.heads, splits, scale, x.dtype, fmt, stream));
@@ -286,7 +316,7 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
             reinterpret_cast<uintptr_t>(tiles->const_data_ptr()) % 16 == 0,
         "Expected aligned FP16 staging with a multiple of 32 keys");
     if (x.tokens == 0) return;
-    const auto launch = window || x.tokens <= 128
+    const auto launch = (window || x.tokens <= 128) && !on_gfx1100()
                             ? geometry::TiledPrefill<4>::launch
                             : geometry::TiledPrefill<8>::launch;
     check_launch(launch(x.out,
@@ -300,9 +330,13 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
   }
   if (!causal)
     x.cache.non_causal_lens = vector_data<int32_t>(lengths, requests, device);
+#ifdef VLLM_OCTAVE_D128_ONLY
+  const auto launch = geometry::Dense<128>::launch_prefill;
+#else
   const auto launch = dim == 128     ? geometry::Dense<128>::launch_prefill
                       : use_geometry ? geometry::Dense<256>::launch_prefill
                                      : launch_prefill;
+#endif
   check_launch(launch(x.out, x.partials, x.query, k, v, x.cache, x.table,
                       block_table.stride(0),
                       vector_data<int32_t>(starts, requests + 1, device),
@@ -311,6 +345,7 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
                       get_current_cuda_stream(device.index())));
 }
 
+#ifndef VLLM_OCTAVE_D128_ONLY
 void prefill_expanded(const Tensor& out, const Tensor& query, const Tensor& key,
                       const Tensor& value, const Tensor& cache,
                       const Tensor& block_table, const Tensor& starts,
@@ -482,4 +517,5 @@ void decode_sparse(const Tensor& out, const Tensor& query, const Tensor& cache,
       get_current_cuda_stream(device.index())));
 }
 
+#endif
 }  // namespace octave_rdna4

@@ -40,6 +40,9 @@ struct Format {
 };
 // gfx12 register-lane exchange avoids the LDS permutation path.
 __device__ __forceinline__ float sx(float x, int delta) {
+#if defined(__gfx1100__)
+  return __shfl_xor(x, delta, 32);
+#else
   uint32_t bits = __float_as_uint(x);
   uint32_t selector = (uint32_t(threadIdx.x) ^ uint32_t(delta)) & 15u;
   uint32_t result =
@@ -47,6 +50,7 @@ __device__ __forceinline__ float sx(float x, int delta) {
           ? __builtin_amdgcn_permlanex16_var(bits, bits, selector, false, false)
           : __builtin_amdgcn_permlane16_var(bits, bits, selector, false, false);
   return __uint_as_float(result);
+#endif
 }
 __device__ float sum(float x) {
   for (int d = 16; d; d /= 2) x += sx(x, d);
@@ -103,11 +107,13 @@ __device__ void transform(float (&x)[F::VL], int lane) {
 #pragma unroll
   for (int i = 0; i < F::VL; ++i) x[i] *= inv;
 }
-__device__ __forceinline__ uint32_t lower_centroids(uint32_t index) {
-  return __builtin_amdgcn_perm(0xfaeee2d5u, 0xc6b6a182u, index);
+__device__ __forceinline__ uint32_t lower_centroids(uint32_t index,
+                                                    uint32_t bias = 0) {
+  return __builtin_amdgcn_perm(0xfaeee2d5u ^ bias, 0xc6b6a182u ^ bias, index);
 }
-__device__ __forceinline__ uint32_t upper_centroids(uint32_t index) {
-  return __builtin_amdgcn_perm(0x7e5f4a3au, 0x2b1e1206u, index);
+__device__ __forceinline__ uint32_t upper_centroids(uint32_t index,
+                                                    uint32_t bias = 0) {
+  return __builtin_amdgcn_perm(0x7e5f4a3au ^ bias, 0x2b1e1206u ^ bias, index);
 }
 template <int Bits>
 __device__ int centroid(int c) {
@@ -409,6 +415,46 @@ __global__ __launch_bounds__(32) void scalar(
 }
 using H8 = _Float16 __attribute__((ext_vector_type(8)));
 using F8 = float __attribute__((ext_vector_type(8)));
+// RDNA3 distributes alternating result rows across the two half-waves.
+// Both halves must present identical 16-element inputs to WMMA.
+__device__ __forceinline__ int matrix_row(int half, int e) {
+#if defined(__gfx1100__)
+  return 2 * e + half;
+#else
+  return half * 8 + e;
+#endif
+}
+
+#if defined(__gfx1100__)
+using H16 = _Float16 __attribute__((ext_vector_type(16)));
+__device__ __forceinline__ H16 pair_halves(H8 lo, H8 hi) {
+  return __builtin_shufflevector(lo, hi, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+                                 12, 13, 14, 15);
+}
+__device__ __forceinline__ H16 wmma_input(H16 x) { return x; }
+__device__ __forceinline__ H16 wmma_input(H8 x) {
+  using U4 = uint32_t __attribute__((ext_vector_type(4)));
+  U4 a = __builtin_bit_cast(U4, x), b;
+  #pragma unroll
+  for (int i = 0; i < 4; ++i)
+    b[i] = __builtin_amdgcn_permlanex16(a[i], a[i], 0x76543210u, 0xfedcba98u,
+                                        true, false);
+  const bool high = threadIdx.x & 16;
+  H8 lo = __builtin_bit_cast(H8, high ? b : a);
+  H8 hi = __builtin_bit_cast(H8, high ? a : b);
+  return pair_halves(lo, hi);
+}
+#endif
+
+__device__ __forceinline__ F8 matrix_multiply(H8 a, H8 b, F8 c) {
+#if defined(__gfx1100__)
+  return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(wmma_input(a),
+                                                    wmma_input(b), c);
+#else
+  return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a, b, c);
+#endif
+}
+
 // Only shared memory is exchanged by the matrix kernel's workgroup.
 // Match HIP's local-memory barrier; global K/V and metadata are read-only.
 __device__ inline __attribute__((convergent)) void matrix_lds_barrier() {
@@ -691,14 +737,14 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
           a = *reinterpret_cast<const H8*>(&s.data.input.q[col][d + half * 8]);
         if (col < F::Tile)
           b = *reinterpret_cast<const H8*>(&s.data.input.k[col][d + half * 8]);
-        score = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a, b, score);
+        score = matrix_multiply(a, b, score);
       }
     }
     if constexpr (Parallel) {
 #pragma unroll
       for (int e = 0; e < 8; ++e)
         if (!F::Wide || col < F::Tile)
-          s.partial[wave][half * 8 + e][col] = score[e];
+          s.partial[wave][matrix_row(half, e)][col] = score[e];
       matrix_lds_barrier();
       if (wave == 0) {
         score = {};
@@ -706,7 +752,7 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
 #pragma unroll
           for (int e = 0; e < 8; ++e)
             if (!F::Wide || col < F::Tile)
-              score[e] += s.partial[g][half * 8 + e][col];
+              score[e] += s.partial[g][matrix_row(half, e)][col];
         }
       }
     }
@@ -714,7 +760,7 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
       bool score_safe = true;
 #pragma unroll
       for (int e = 0; e < 8; ++e) {
-        int row = half * 8 + e, qi = row / bh, pos = posbase + col;
+        int row = matrix_row(half, e), qi = row / bh, pos = posbase + col;
         bool live = row < F::Rows && qi < queries && qbase + qi < tokens &&
                     hbase + row % bh < group && col < count &&
                     (Group == 16 || (pos >= s.begin[qi] && pos < s.end[qi]));
@@ -795,9 +841,8 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
         b = *reinterpret_cast<const H8*>(&s.data.input.v[row][half * 8 ^ off]);
       }
 #pragma unroll
-      for (int e = 0; e < 8; ++e) accum[d][e] *= s.rs[half * 8 + e];
-      accum[d] =
-          __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a, b, accum[d]);
+      for (int e = 0; e < 8; ++e) accum[d][e] *= s.rs[matrix_row(half, e)];
+      accum[d] = matrix_multiply(a, b, accum[d]);
     }
     matrix_lds_barrier();
     posbase += count;
@@ -808,7 +853,7 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
     for (int d = 0; d < Vecs; ++d) {
 #pragma unroll
       for (int e = 0; e < 8; ++e) {
-        int row = half * 8 + e;
+        int row = matrix_row(half, e);
         if (row >= output_base && row < output_base + F::OutputRows &&
             wave * F::Cols + d * 16 + col < F::D)
           s.data.output[row - output_base][wave * F::Cols + d * 16 + col] =

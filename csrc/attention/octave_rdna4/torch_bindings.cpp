@@ -23,6 +23,7 @@ STABLE_TORCH_LIBRARY_FRAGMENT(_C, ops) {
       "int splits, int fmt, bool use_geometry, int window=0, bool causal=True, "
       "Tensor(c!)? tiles=None) "
       "-> ()");
+#ifndef VLLM_OCTAVE_D128_ONLY
   ops.def(
       "octave_rdna4_prefill_expanded(Tensor(a!) out, Tensor query, Tensor key, "
       "Tensor value, Tensor cache, Tensor block_table, Tensor starts, "
@@ -48,15 +49,18 @@ STABLE_TORCH_LIBRARY_FRAGMENT(_C, ops) {
       "Tensor signs, float scale, int splits, int fmt, Tensor? positions=None, "
       "Tensor? wtab=None, Tensor? wtags=None, Tensor? stab=None, "
       "Tensor? stags=None) -> ()");
+#endif
 }
 
 STABLE_TORCH_LIBRARY_IMPL(_C, CUDA, ops) {
   ops.impl("octave_rdna4_cache_store", TORCH_BOX(&cache_store));
   ops.impl("octave_rdna4_decode", TORCH_BOX(&decode));
   ops.impl("octave_rdna4_prefill", TORCH_BOX(&prefill));
+#ifndef VLLM_OCTAVE_D128_ONLY
   ops.impl("octave_rdna4_prefill_expanded", TORCH_BOX(&prefill_expanded));
   ops.impl("octave_rdna4_prefill_streamed", TORCH_BOX(&prefill_streamed));
   ops.impl("octave_rdna4_window_store", TORCH_BOX(&window_store));
   ops.impl("octave_rdna4_decode_sparse", TORCH_BOX(&decode_sparse));
+#endif
 }
 }  // namespace octave_rdna4

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Independent native RDNA4 Octave runtime, compiled before graph capture."""
+"""Dense HIP Octave on RDNA4 and gfx1100 D128, compiled before graph capture."""
 
 from .geometry import OctaveGeometry
 from .tuned import TunedHipOctave

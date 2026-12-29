@@ -30,16 +30,18 @@ All three architectures support heads of size 256 with 64 rotary dimensions
 (`partial_rotary_factor = 0.25`), as used by the Qwen3-Next, Qwen3.5,
 Qwen3.6 and Qwen3.8 families.
 
-RDNA4 dense attention also supports heads of size 128 with a configured
-rotary width of 128, including the interleaved RoPE and NoPE layers of Muse
-Glimmer 1.5. The backend accepts full or sliding attention and a uniform
-causal or bidirectional mask per batch. RDNA3 and CDNA3 require causal full
-attention. ALiBi, attention sinks, attention soft-capping and encoder attention
-are unsupported. The RDNA4 sparse QSA path still requires D=256/RoPE=64.
+On gfx1100 and RDNA4, dense attention also supports heads of size 128 with
+a configured rotary width of 128, including the interleaved RoPE and NoPE
+layers of Muse Glimmer 1.5. The backend accepts full or sliding attention
+and a uniform causal or bidirectional mask per batch. The original D256
+kernels on RDNA3 and CDNA3 require causal full attention. ALiBi, attention
+sinks, attention soft-capping and encoder attention are unsupported.
+The RDNA4 sparse QSA path still requires D=256/RoPE=64.
 
-RDNA3 and CDNA3 decode support GQA groups of 1, 2, 4, 6, or 8 query heads per
-KV head. RDNA4 dense decode also supports these groups and has a generic
-kernel for other positive integer ratios. The ratio is computed per GPU.
+RDNA3 and CDNA3 D256 decode support GQA groups of 1, 2, 4, 6, or 8 query
+heads per KV head. The dense adapter for RDNA4 and gfx1100 D128 also
+has a generic kernel for other positive integer ratios. The ratio is computed
+per GPU.
 For example, Qwen3.5-122B-A10B has 32 query heads and 2 KV heads. TP=2 gives
 a local ratio of 16, which RDNA4 can handle. TP=4 gives a local ratio of 8,
 which all three tiers support.
@@ -153,20 +155,22 @@ empty stubs. Kernel dispatch identifies other RDNA3 targets as unvalidated.
 | Decode | WMMA | MFMA (`v_mfma_i32_16x16x32_i8`) | WMMA and scalar kernels |
 | Prefill | WMMA | MFMA | Streamed WMMA, FP16-expanded WMMA, and packed HIP |
 
-For RDNA4 targets, CMake compiles the kernels in `csrc/attention/octave_rdna4/`
-into the same `_C` extension. The kernels use the same Octave
-cache formats and causal metadata. Dense prefill selects a path based on the chunk size,
-prefix length, query/head tiling, and available workspace. Streamed prefill
-reads the packed prefix directly. Expanded prefill unpacks the prefix for reuse
-across query positions. The packed path can run with one split and no split
-scratch. The metadata builder reserves shared workspace before graph capture.
-RDNA4 also provides packed sparse attention for QSA.
+For gfx1100 and RDNA4, CMake compiles the shared D128 kernels in
+`csrc/attention/octave_rdna4/` into the same `_C` extension. Only RDNA4
+builds the D256 kernels from this directory. The kernels use the same Octave
+cache formats and causal metadata. Dense prefill selects a path based on
+the chunk size, prefix length, query/head tiling, and available workspace.
+RDNA4 D256 streamed prefill reads the packed prefix directly. Expanded
+prefill unpacks the prefix for reuse across query positions. The packed
+path can run with one split and no split scratch. The metadata builder
+reserves shared workspace before graph capture. RDNA4 also provides
+packed sparse attention for QSA.
 
-gfx1151 and gfx1150 run the gfx1100 WMMA kernels. gfx1151 matches gfx1100's
-register file (1536 VGPRs per SIMD) and compiles them unchanged; gfx1150 has
-1024 VGPRs per SIMD (160 per wave for a 24-wave prefill block), so block-K
-`prefix_attn` narrows its PV LDS lookahead (`DEPV = 2`) on `gfx1150` to keep
-zero scratch spills across all prefill formats. gfx1152 and gfx1153 are not
+For D256, gfx1151 and gfx1150 run the gfx1100 WMMA kernels. gfx1151 matches
+gfx1100's register file (1536 VGPRs per SIMD) and compiles them unchanged.
+gfx1150 has 1024 VGPRs per SIMD (160 per wave for a 24-wave prefill block),
+so block-K `prefix_attn` narrows its PV LDS lookahead (`DEPV = 2`) on
+`gfx1150` to keep zero scratch spills across all prefill formats. gfx1152 and gfx1153 are not
 enabled.
 
 The portable dot4 decode stays as the reference tier the tests compare the
@@ -187,10 +191,10 @@ To add an architecture:
 
 ### D128 grouped decode and tiled prefill
 
-The RDNA4 build compiles the packed attention templates in `geometry.hip`
-separately for each head dimension. Grouped decode and tiled prefill share
-the D128 WMMA operations in `geometry_128.hip`. D256 dense attention and
-sparse QSA compile together in `geometry_256.hip`.
+The build compiles the packed attention templates in `geometry.hip`
+separately for each supported head dimension. Grouped decode and tiled
+prefill share the D128 WMMA operations in `geometry_128.hip`. D256 dense
+attention and sparse QSA compile together in `geometry_256.hip`.
 
 At runtime `ops.cu` selects a launch from the attention geometry, mask,
 batch shape and available workspace. The general packed path handles
@@ -201,13 +205,15 @@ decode uses two layouts.
 
 | Mask | KV heads | Work per wave | Waves per workgroup |
 | --- | ---: | --- | --- |
-| Causal | 2 | 16 heads of one query | 1, 8 or 16 |
+| Causal, RDNA4 | 2 | 16 heads of one query | 1, 8 or 16 |
+| Causal, gfx1100 | 2 | 16 heads, half the channels for direct decode | 2 or 8 |
 | Bidirectional | 8 | 4 heads each of four queries | 4 |
 
 Up to 16 positions share one unpacked K/V tile. For a full 16-position
-causal block, eight waves load K and eight load V. Uneven grids use
-eight waves. Below eight tokens per request on average, causal decode
-uses a single wave and bidirectional decode uses the packed path.
+causal block on RDNA4, eight waves load K and eight load V. Uneven grids
+and gfx1100 use eight waves per block. Below eight tokens per request on
+average, causal decode feeds K directly into WMMA and bidirectional
+decode uses the general packed path.
 When a tile crosses a request boundary, the kernel processes each
 consecutive run separately. Padding produces empty partials without a page
 lookup.
@@ -220,17 +226,27 @@ Causal attention ends at `p`. Bidirectional attention can read through
 the start of the request.
 
 The verification kernel partitions the prefix in units of 16 keys. It
-prefetches two tiles for causal blocks and one for bidirectional blocks.
+prefetches two tiles for grouped causal blocks and one for bidirectional
+blocks. On gfx1100, the grouped split count distributes work over 48
+workgroup processors. A single 16-token verification request with a
+2,048-token window uses 12 splits for both the target and assistant.
+
 The lanes decode the two nibble planes of each packed word and transpose V in
-shared memory. The small-batch causal path uses a single wave and feeds
-K directly into WMMA. Its graph can reserve up to 256 splits and choose
-the active count from the live sequence length on the GPU. The last
-kernel merges FP32 partials and inverts the value rotation once per row.
+shared memory. Direct decode uses a single wave on RDNA4. On gfx1100,
+two waves divide K at its 64-channel scale boundary, add their QK
+contributions in shared memory and accumulate separate halves of V.
+Each gfx1100 half-wave supplies the same 16 WMMA inputs. Alternating
+output rows keep even and odd probabilities in separate half-waves, so
+the V transpose places tokens in the same order. The graph can reserve
+up to 256 splits and choose the active count from the live sequence length
+on the GPU. The last kernel merges FP32 partials and inverts the value
+rotation once per row.
 
 For longer causal prefills with two KV heads and 32 query heads, a
 staging kernel restores packed prefix rows to the original basis and
-appends the current unquantized K/V
-chunk. The two matrices share an FP16 workspace in WMMA operand order.
+appends the current unquantized K/V chunk. The two matrices share an
+FP16 workspace in WMMA operand order. Each gfx1100 wave retains a full
+query fragment across tiles and reads both halves of K and V from LDS.
 A sliding layer stages at most `W-1` prefix rows plus the chunk. Each
 staging buffer costs 1,024 bytes per position, rounded to 32 positions.
 Buffers are reused across requests within the shared workspace budget.
@@ -273,6 +289,27 @@ startup estimate for the model's attention and recurrent-state cache.
 
 ### Speed
 
+#### Glimmer D128 on gfx1100
+
+One RX 7900 XTX, 32 query heads, two KV heads, BF16 activations,
+`octave_k3v4` and shuffled 16-token pages. The table shows median HIP
+graph time per attention layer in microseconds. It includes staging and
+split reduction and excludes cache writes. Each context includes the
+query tokens.
+
+| Full context | Decode, 1 token | Verify, 16 tokens | Prefill, 1,024 tokens |
+| ---: | ---: | ---: | ---: |
+| 2,048 | 11.5 | 22.0 | 355 |
+| 32,768 | 28.9 | 158 | 6,488 |
+| 262,144 | 144 | 1,081 | 52,993 |
+
+With a 2,048-token sliding window at 262,144 tokens, the same calls
+took 10.7, 20.7 and 469 microseconds. These are repeated calls over the
+same pages. End-to-end generation also includes weight projections and
+other model operations.
+
+#### Serving benchmarks
+
 TBD: `vllm bench serve` (random prompts, no prefix reuse) TTFT and TPOT at
 8k / 32k / 100k / 380k input, and per-layer kernel times from
 `benchmarks/attention_benchmarks`.
@@ -293,7 +330,7 @@ python benchmarks/attention_benchmarks/benchmark.py \
     --batch-specs q1s100k q4s100k q2ks100k
 ```
 
-### D128 dense attention on RDNA4
+### D128 dense attention on gfx1100 and RDNA4
 
 For a supported D128 decoder, pass `--attention-backend ROCM_OCTAVE`
 and `--kv-cache-dtype octave_k3v4`. For a compatible DFlash2 assistant,
@@ -305,3 +342,26 @@ To test a 262,144-token cached prefix, set `--max-model-len 266240`
 to leave 4,096 positions for the suffix and generated tokens. With prefix
 caching enabled, requests sharing a history can reuse full-attention pages.
 Independent histories require separate KV capacity.
+
+For the text-only Muse Glimmer 1.5 INT4 checkpoint, use one GPU with
+BF16 activations. The optional DFlash2 assistant uses the same packed
+weight layout. This example retains sliding-window checkpoints every
+8,192 tokens so a request with a different suffix can reuse a long prefix.
+
+```bash
+vllm serve meta-models/Muse-Glimmer-1.5-30B-INT4 \
+    --dtype bfloat16 --limit-mm-per-prompt '{"image":0,"video":0}' \
+    --attention-backend ROCM_OCTAVE --kv-cache-dtype octave_k3v4 \
+    --block-size 64 --max-model-len 266240 --max-num-batched-tokens 4096 \
+    --max-num-seqs 2 --enable-chunked-prefill --enable-prefix-caching \
+    --prefix-cache-retention-interval 8192 --gpu-memory-utilization 0.93 \
+    --enforce-eager \
+    --speculative-config '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-INT4-assistant","num_speculative_tokens":15,"attention_backend":"ROCM_OCTAVE"}'
+```
+
+To measure the target, run
+`python benchmarks/kernels/benchmark_rocm_octave_d128.py --glimmer --check`.
+The check compares sampled rows to FP32 attention over the same packed
+cache. Add `--window 2048` for sliding layers or `--page 256` for the
+target page size with DFlash2. For the assistant, run
+`python benchmarks/kernels/benchmark_rocm_octave_d128.py --draft --query 16 --window 2048 --page 64 --check`.

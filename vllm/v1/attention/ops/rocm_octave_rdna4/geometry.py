@@ -17,7 +17,7 @@ class OctaveGeometry:
     def __post_init__(self) -> None:
         if (self.head_dim, self.rope_dim) not in ((128, 128), (256, 64)):
             raise ValueError(
-                "RDNA4 Octave supports D=128/RoPE=128 or D=256/RoPE=64"
+                "Dense Octave supports D=128/RoPE=128 or D=256/RoPE=64"
                 f"; got D={self.head_dim}, RoPE={self.rope_dim}"
             )
 

@@ -16,6 +16,7 @@ from torch.distributed.distributed_c10d import is_nccl_available
 
 import vllm.envs as envs
 from vllm.logger import init_logger
+from vllm.utils.import_utils import resolve_obj_by_qualname
 from vllm.v1.attention.backends.registry import AttentionBackendEnum
 
 from . import rocm_device_memory
@@ -604,8 +605,25 @@ def _shares_layout_with_ultraquant(backend_class: type["AttentionBackend"]) -> b
     return not set(layouts).isdisjoint(ultraquant_layouts)
 
 
+def _layer_backend_path(
+    backend: AttentionBackendEnum, config: "AttentionSelectorConfig"
+) -> str:
+    # Octave has separate metadata builders for gfx1100 D128 and D256.
+    # Select by layer, including the draft model, before capability checks.
+    if (
+        backend == AttentionBackendEnum.ROCM_OCTAVE
+        and config.head_size == 128
+        and on_gfx1100()
+        and not backend.is_overridden()
+    ):
+        return (
+            "vllm.v1.attention.backends.rocm_octave_rdna4_attn.Gfx1100OctaveD128Backend"
+        )
+    return backend.get_path()
+
+
 def _get_invalid_reasons(
-    backend_class: type["AttentionBackend"],
+    backend: AttentionBackendEnum,
     device_capability: DeviceCapability,
     attn_selector_config: "AttentionSelectorConfig",
     *,
@@ -613,6 +631,9 @@ def _get_invalid_reasons(
     is_ultraquant_run: bool = False,
 ) -> list[str]:
     """Why this backend cannot serve the layer, empty when it can."""
+    backend_class = resolve_obj_by_qualname(
+        _layer_backend_path(backend, attn_selector_config)
+    )
     invalid_reasons = backend_class.validate_configuration(
         device_capability=device_capability,
         **attn_selector_config._asdict(),
@@ -765,7 +786,7 @@ class RocmPlatform(Platform):
         for priority, backend in enumerate(backend_priorities):
             try:
                 invalid_reasons_i = _get_invalid_reasons(
-                    backend.get_class(),
+                    backend,
                     device_capability,
                     attn_selector_config,
                     is_turboquant_run=is_turboquant_run,
@@ -800,7 +821,7 @@ class RocmPlatform(Platform):
             is_ultraquant_run = _uses_ultraquant(vllm_config)
             try:
                 sel_invalid_reasons = _get_invalid_reasons(
-                    selected_backend.get_class(),
+                    selected_backend,
                     device_capability,
                     attn_selector_config,
                     is_turboquant_run=is_turboquant_run,
@@ -813,7 +834,7 @@ class RocmPlatform(Platform):
                     "Using %s backend (selected via --attention-backend).",
                     selected_backend.name,
                 )
-                return selected_backend.get_path()
+                return _layer_backend_path(selected_backend, attn_selector_config)
             # Only tolerate the mismatch when turboquant or ultraquant is in play:
             # boundary layers keep the native dtype while every other layer needs
             # the packed backend, so no single --attention-backend can serve every
@@ -915,7 +936,7 @@ class RocmPlatform(Platform):
                 valid_str,
             )
 
-        return selected_backend.get_path()
+        return _layer_backend_path(selected_backend, attn_selector_config)
 
     @classmethod
     def get_supported_vit_attn_backends(cls) -> list["AttentionBackendEnum"]:

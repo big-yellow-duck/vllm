@@ -48,10 +48,11 @@ def recommend_splits(
     prefill=False,
     head_dim,
     specialized_fast,
+    arch=None,
     causal=True,
     budget=DEFAULT_WORKSPACE_BYTES,
 ):
-    """Return a power of two in 1..256 without reading device tensor values.
+    """Return a split count in 1..256 without reading device tensor values.
 
     The workspace budget bounds FP32 split scratch; one split needs none.
     Capacity is a host scheduling hint. Kernels use the live causal lengths.
@@ -77,15 +78,21 @@ def recommend_splits(
             )
         ):
             if tokens < 8 * requests:
-                # A single wave owns the query and all sixteen heads.
+                # One workgroup owns the query and all sixteen heads.
                 target = 128 if capacity <= 2048 else 256
                 splits = min(_ceil2(target / tokens), _ceil2(capacity / 64))
                 return min(maximum, max(2, splits))
-            # Each wave handles one causal query or four bidirectional
-            # queries. Aim for 1024 waves in total.
+            # Each wave handles one causal query or four bidirectional queries.
             tile = 8 if causal else 16
             waves = 8 if causal else 4
             blocks = math.ceil(tokens / tile) * kv_heads
+            if arch == "gfx1100":
+                # Balance the grouped grid across 48 WGPs. Glimmer's
+                # 16-token target and draft each need 12 splits at W=2048.
+                # Longer prefixes amortize more parallelism and merge work.
+                per_wgp = 8 if capacity <= 8192 else 16 if capacity <= 65536 else 32
+                splits = max(4, math.ceil(48 * per_wgp / (blocks * waves)))
+                return min(maximum, max(2, min(splits, _ceil2(capacity / 64))))
             splits = _ceil2(1024 / (blocks * waves))
             return min(maximum, max(2, min(splits, _ceil2(capacity / 256))))
         rows = _MATRIX_ROWS

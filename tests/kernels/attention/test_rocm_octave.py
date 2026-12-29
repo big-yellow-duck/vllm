@@ -36,6 +36,10 @@ def _arch() -> str | None:
 
 
 ARCH = _arch()
+D128_SUPPORTED = ARCH == "rdna4" or (
+    ARCH == "rdna3"
+    and torch.cuda.get_device_properties(0).gcnArchName.split(":")[0] == "gfx1100"
+)
 pytestmark = pytest.mark.skipif(
     ARCH is None or (ARCH != "rdna4" and not hasattr(torch.ops._C, "octave_decode")),
     reason="Octave kernels need RDNA3, RDNA4 or CDNA3",
@@ -219,8 +223,15 @@ def test_kernels_have_no_scratch():
             keep = "octave_rdna4"
         else:
             continue
-        scratch.update(_kernel_scratch(elf, target, keep))
+        kernels = _kernel_scratch(elf, target, keep)
+        if any("d128" in name for name in kernels):
+            # The generic split reductions take only pointers and integers.
+            # Their mangled names do not include the Octave namespace.
+            kernels.update(_kernel_scratch(elf, target, "merge"))
+        scratch.update(kernels)
     assert scratch, "no Octave kernels found in vllm/_C"
+    if D128_SUPPORTED:
+        assert any("d128" in name for name in scratch), "missing D128 kernels"
     spills = {k: v for k, v in scratch.items() if v}
     assert not spills, f"Octave kernels with scratch (bytes/lane): {spills}"
 
@@ -1571,7 +1582,7 @@ def test_sparse_decode_matches_reference(
         torch.testing.assert_close(out[1], exact_v.expand_as(out[1]), rtol=0, atol=0)
 
 
-@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 D128 split budget")
+@pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA D128 split budget")
 @pytest.mark.parametrize("kv_heads,capacity", [(2, 24576), (8, 2048)])
 def test_d128_packed_workspace_covers_split_schedule(kv_heads, capacity):
     from vllm.v1.attention.ops.rocm_octave_rdna4.splits import recommend_splits
@@ -1580,6 +1591,7 @@ def test_d128_packed_workspace_covers_split_schedule(kv_heads, capacity):
     budget = startup_scratch_bytes(
         tokens=4096, heads=32, kv=kv_heads, dim=128, requests=8, capacity=24576
     )
+    arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
     # At this length the packed split budget also covers D128 staging.
     assert budget <= 260 << 20
     for tokens in (1, 16, 32, 128, 255, 256, 1024, 1025, 4096):
@@ -1594,19 +1606,46 @@ def test_d128_packed_workspace_covers_split_schedule(kv_heads, capacity):
             prefill=tokens > 128,
             head_dim=128,
             specialized_fast=False,
+            arch=arch,
             causal=kv_heads == 2,
         )
         assert recommend_splits(**args, budget=budget) == recommend_splits(**args)
 
 
-@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 D128 dense attention")
+@pytest.mark.parametrize("causal", [False, True])
+def test_gfx1100_d128_grouped_splits(causal):
+    """A 16-token target or assistant tile should cover all 48 WGPs."""
+    from vllm.v1.attention.ops.rocm_octave_rdna4.splits import recommend_splits
+
+    args = dict(
+        tokens=16,
+        heads=32,
+        kv_heads=2 if causal else 8,
+        requests=1,
+        page_size=64,
+        cache_dtype="octave_k3v4",
+        head_dim=128,
+        specialized_fast=False,
+        causal=causal,
+    )
+    assert recommend_splits(**args, capacity=2048, arch="gfx1100") == 12
+    assert recommend_splits(**args, capacity=2048, arch="gfx1201") == 8
+    partial = 16 * 32 * 130 * 4
+    for budget in (0, partial, 8 * partial, 64 * partial):
+        splits = recommend_splits(
+            **args, capacity=262144, arch="gfx1100", budget=budget
+        )
+        assert splits == 1 or splits * partial <= budget
+
+
+@pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA D128 dense attention")
 @pytest.mark.parametrize("cache_dtype", CACHE_DTYPES)
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
 @pytest.mark.parametrize(
     "group,window,causal",
     [(16, 0, True), (16, 2048, True), (8, 37, True), (4, 2048, False), (4, 5, False)],
 )
-def test_rdna4_d128_attention(cache_dtype, dtype, group, window, causal):
+def test_rdna_d128_attention(cache_dtype, dtype, group, window, causal):
     """Check grouped and fallback paths with shuffled pages and window masks."""
     from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
 
@@ -1728,9 +1767,9 @@ def test_rdna4_d128_attention(cache_dtype, dtype, group, window, causal):
             torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
 
 
-@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 D128 vector loads")
+@pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA D128 vector loads")
 @pytest.mark.parametrize("kv_heads", [2, 8])
-def test_rdna4_d128_packed_tile_tail(kv_heads):
+def test_rdna_d128_packed_tile_tail(kv_heads):
     """Check both nibble planes, independent K scales and a poisoned tail."""
     from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
 
@@ -1769,8 +1808,8 @@ def test_rdna4_d128_packed_tile_tail(kv_heads):
         torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
 
 
-@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 draft tiles")
-def test_rdna4_d128_draft_boundaries_and_padding():
+@pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA draft tiles")
+def test_rdna_d128_draft_boundaries_and_padding():
     """One four-query tile spans requests. Padding must not read a page."""
     from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
 
@@ -1805,8 +1844,8 @@ def test_rdna4_d128_draft_boundaries_and_padding():
     torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
 
 
-@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 grouped verification")
-def test_rdna4_d128_graph_live_splits():
+@pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA grouped verification")
+def test_rdna_d128_graph_live_splits():
     """The graph reads only the populated splits as the prefix grows."""
     from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
 
@@ -1816,12 +1855,14 @@ def test_rdna4_d128_graph_live_splits():
     dev = "cuda"
     dtype = "octave_k3v4"
     fmt, signs = engine.layout(dtype), sq.sign_bits(128).to(dev)
-    pages, page = 66, 256
+    pages, page = 1024, 256
     table = torch.randperm(pages, device=dev, dtype=torch.int32)[None]
     cache = torch.empty(pages, 2, page, fmt.slot_bytes, device=dev, dtype=torch.uint8)
     key, value = torch.randn(2, pages * page, 2, 128, device=dev, dtype=torch.bfloat16)
     engine.store(key, value, cache, torch.arange(len(key), device=dev), signs, dtype)
     q = torch.randn(1, 32, 128, device=dev, dtype=key.dtype)
+    # Glimmer scales the normalized query before calling attention.
+    q = (torch.nn.functional.rms_norm(q.float(), (128,)) * 3.87).to(key.dtype)
     out = torch.empty_like(q, dtype=torch.float32)
     mapping = torch.zeros(1, device=dev, dtype=torch.int32)
     lengths = torch.ones_like(mapping)
@@ -1845,19 +1886,26 @@ def test_rdna4_d128_graph_live_splits():
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph):
         call()
-    for n in (1, 8193, 16411, 2047):
+    for n in (1, 4096, 4097, 16411, 65536, 65537, 262144, 2047):
         scratch.fill_(torch.nan)
         lengths.fill_(n)
         graph.replay()
-        ref = sq.reference_attention(q, cache, table, mapping, lengths, fmt, 128**-0.5)
+        # Keep GQA grouped so the 256K reference does not replicate K/V
+        # sixteen times. Check both transitions and replay back at short length.
+        pos = torch.arange(n, device=dev)
+        slots = cache[table[0, pos // page].long(), :, pos % page]
+        k, v = sq.reference_dequantize(slots, fmt)
+        scores = torch.einsum("hgd,shd->hgs", q.float().view(2, 16, 128), k)
+        probs = (scores * 128**-0.5).softmax(-1)
+        ref = torch.einsum("hgs,shd->hgd", probs, v).reshape_as(out)
         torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
 
 
-@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 grouped verification")
+@pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA grouped verification")
 @pytest.mark.parametrize(
     "kv_heads,page,window", [(2, 256, 0), (2, 256, 37), (8, 64, 37)]
 )
-def test_rdna4_d128_grouped_verification(kv_heads, page, window):
+def test_rdna_d128_grouped_verification(kv_heads, page, window):
     """Exercise complete, mixed-request and padded tiles in a single launch."""
     from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
 
@@ -1918,10 +1966,10 @@ def test_rdna4_d128_grouped_verification(kv_heads, page, window):
         assert not out[start:].count_nonzero()
 
 
-@pytest.mark.skipif(ARCH != "rdna4", reason="RDNA4 tiled prefill")
+@pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA tiled prefill")
 @pytest.mark.parametrize("window", [0, 2048])
 @pytest.mark.parametrize("activation", [torch.bfloat16, torch.float16])
-def test_rdna4_d128_ragged_prefill_replay(window, activation):
+def test_rdna_d128_ragged_prefill_replay(window, activation):
     """Reuse one staging buffer across requests and graph replays."""
     from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
 

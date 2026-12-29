@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Dense attention dispatch for RDNA4 Octave."""
+"""Dense Octave dispatch for RDNA4 and gfx1100 D128."""
 
 from math import gcd, isfinite, prod
 
@@ -76,6 +76,7 @@ class TunedHipOctave(HipOctave):
 
     def __init__(self, head_dim: int, rope_dim: int, arch: str):
         super().__init__(OctaveGeometry(head_dim, rope_dim), arch, geometry_only=False)
+        self.arch = arch
 
     def _use_geometry(self, query, cache, table, prefill):
         if self._geometry_only:
@@ -175,6 +176,7 @@ class TunedHipOctave(HipOctave):
             head_dim=self.head_dim,
             budget=budget,
             specialized_fast=not self._use_geometry(query, cache, block_table, prefill),
+            arch=self.arch,
         )
 
     def streamed_workspace(self, query, cache, requests, capacity, budget):

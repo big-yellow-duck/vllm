@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Tensor wrappers for the RDNA4 Octave ops registered in vLLM's _C extension."""
+"""Tensor wrappers for the dense Octave ops registered in vLLM's _C extension."""
 
 from functools import cache
 
@@ -13,7 +13,7 @@ from .geometry import OctaveGeometry
 
 
 class HipOctave:
-    """Paged Octave on gfx1200/gfx1201, with FP32 attention output.
+    """Paged Octave on gfx1100 (D128) and gfx1200/gfx1201, with FP32 attention output.
 
     Callers supply valid page indices and unique live write slots. Q and K are
     post-RoPE. The contiguous int32 sign words follow the Octave format.
@@ -21,14 +21,18 @@ class HipOctave:
 
     def __init__(self, geometry: OctaveGeometry, arch: str, *, geometry_only: bool):
         if not torch.version.hip:
-            raise RuntimeError("RDNA4 Octave requires PyTorch built for ROCm")
-        if arch not in ("gfx1200", "gfx1201"):
-            raise ValueError(f"Unsupported RDNA4 target {arch}")
+            raise RuntimeError("Dense Octave requires PyTorch built for ROCm")
+        if arch not in ("gfx1200", "gfx1201") and not (
+            arch == "gfx1100" and geometry.head_dim == 128
+        ):
+            raise ValueError(
+                f"Unsupported dense Octave target {arch} for D={geometry.head_dim}"
+            )
         current_platform.import_kernels()
         if not hasattr(torch.ops._C, "octave_rdna4_decode"):
             raise RuntimeError(
-                f"RDNA4 Octave ops are unavailable for {arch}. "
-                "Rebuild and reinstall vLLM with ROCm support for gfx1200 or gfx1201."
+                f"Dense Octave ops are unavailable for {arch}. "
+                "Rebuild and reinstall vLLM with ROCm support for this GPU."
             )
         self.geometry = geometry
         self.head_dim, self.rope_dim = geometry.head_dim, geometry.rope_dim

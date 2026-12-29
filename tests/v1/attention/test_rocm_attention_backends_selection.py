@@ -348,6 +348,48 @@ def test_octave_dense_capabilities(monkeypatch, rdna4):
     assert RocmOctaveAttentionBackend.supports_non_causal() is rdna4
 
 
+@pytest.mark.parametrize("backend", [None, AttentionBackendEnum.ROCM_OCTAVE])
+@pytest.mark.parametrize("non_causal", [False, True])
+def test_gfx1100_octave_d128_selection(monkeypatch, backend, non_causal):
+    from vllm.platforms import rocm
+    from vllm.utils.import_utils import resolve_obj_by_qualname
+    from vllm.v1.attention.backends.rocm_octave_attn import (
+        RocmOctaveAttentionImpl,
+        RocmOctaveMetadataBuilder,
+    )
+    from vllm.v1.attention.backends.rocm_octave_rdna4_attn import (
+        RocmOctaveRdna4AttentionImpl,
+        RocmOctaveRdna4MetadataBuilder,
+    )
+
+    monkeypatch.setattr(rocm, "on_gfx1100", lambda: True)
+    monkeypatch.setattr(rocm, "on_rdna4", lambda: False)
+    monkeypatch.setattr(rocm, "get_rdna_version", lambda: 3.0)
+    config = AttentionSelectorConfig(
+        head_size=128,
+        dtype=torch.bfloat16,
+        kv_cache_dtype="octave_k3v4",
+        block_size=64,
+        has_sliding_window=True,
+        use_non_causal=non_causal,
+    )
+    select = rocm.RocmPlatform.get_attn_backend_cls
+    dense = resolve_obj_by_qualname(select(backend, config))
+    assert dense.get_impl_cls() is RocmOctaveRdna4AttentionImpl
+    assert dense.get_builder_cls() is RocmOctaveRdna4MetadataBuilder
+    legacy = config._replace(head_size=256)
+    with pytest.raises(ValueError, match="sliding window"):
+        select(backend, legacy)
+    full = legacy._replace(has_sliding_window=False, use_non_causal=False)
+    original = resolve_obj_by_qualname(select(backend, full))
+    assert original.get_impl_cls() is RocmOctaveAttentionImpl
+    assert original.get_builder_cls() is RocmOctaveMetadataBuilder
+
+    monkeypatch.setattr(rocm, "on_gfx1100", lambda: False)
+    with pytest.raises(ValueError, match="head_size"):
+        select(backend, config)
+
+
 @pytest.mark.parametrize(
     "head_dim,rope_dim", [(128, 32), (128, 128), (256, 32), (256, 128)]
 )
