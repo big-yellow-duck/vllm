@@ -233,14 +233,17 @@ workgroup processors. A single 16-token verification request with a
 
 The lanes decode the two nibble planes of each packed word and transpose V in
 shared memory. Direct decode uses a single wave on RDNA4. On gfx1100,
-two waves divide K at its 64-channel scale boundary, add their QK
-contributions in shared memory and accumulate separate halves of V.
-Each gfx1100 half-wave supplies the same 16 WMMA inputs. Alternating
+two waves divide K at its 64-channel scale boundary. Each wave rotates
+its half of the query in registers, so direct decode skips the separate
+query rotation launch. The waves add their QK contributions in shared
+memory and accumulate separate halves of V. Each gfx1100 half-wave
+supplies the same 16 WMMA inputs. Alternating
 output rows keep even and odd probabilities in separate half-waves, so
 the V transpose places tokens in the same order. The graph can reserve
 up to 256 splits and choose the active count from the live sequence length
-on the GPU. The last kernel merges FP32 partials and inverts the value
-rotation once per row.
+on the GPU. On gfx1100 each lane writes its FP32 partials contiguously.
+The last kernel restores channel order during the merge and inverts the
+value rotation once per row.
 
 For longer causal prefills with two KV heads and 32 query heads, a
 staging kernel restores packed prefix rows to the original basis and
@@ -292,19 +295,20 @@ startup estimate for the model's attention and recurrent-state cache.
 #### Glimmer D128 on gfx1100
 
 One RX 7900 XTX, 32 query heads, two KV heads, BF16 activations,
-`octave_k3v4` and shuffled 16-token pages. The table shows median HIP
+`octave_k3v4` and shuffled 16-token pages. The benchmark normalizes
+Q and K and multiplies Q by 3.87 as in Glimmer. The table shows median HIP
 graph time per attention layer in microseconds. It includes staging and
 split reduction and excludes cache writes. Each context includes the
 query tokens.
 
 | Full context | Decode, 1 token | Verify, 16 tokens | Prefill, 1,024 tokens |
 | ---: | ---: | ---: | ---: |
-| 2,048 | 11.5 | 22.0 | 355 |
-| 32,768 | 28.9 | 158 | 6,488 |
-| 262,144 | 144 | 1,081 | 52,993 |
+| 2,048 | 8.6 | 21.3 | 336 |
+| 32,768 | 24.3 | 157 | 6,451 |
+| 262,144 | 133 | 1,065 | 52,762 |
 
 With a 2,048-token sliding window at 262,144 tokens, the same calls
-took 10.7, 20.7 and 469 microseconds. These are repeated calls over the
+took 8.1, 20.1 and 468 microseconds. These are repeated calls over the
 same pages. End-to-end generation also includes weight projections and
 other model operations.
 

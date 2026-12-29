@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+#include <type_traits>
+
 #include "geometry.hip"
 
 template struct octave_rdna4::geometry::Dense<128>;
@@ -52,13 +54,18 @@ __device__ __forceinline__ int value_element(int t) {
 #endif
 }
 
-// Prefill reuses Q across a long prefix. Load the complete gfx11 input
-// in each half-wave once, outside the K/V loop. Decode keeps smaller Q
-// fragments to leave room for unpacking and prefetching the next tile.
+// Prefill and two-wave decode keep a full gfx11 WMMA operand in each
+// half-wave. Grouped verification uses smaller fragments to leave room
+// for unpacking and prefetching the next tile. SharedLanes counts the
+// distinct LDS addresses used by a wave for one operand load.
 #if defined(__gfx1100__)
-using PrefillQuery = H16;
+using ResidentQuery = H16;
+using CentroidScale = _Float16;
+constexpr int SharedLanes = 16, MinLiveSplits = 32;
 #else
-using PrefillQuery = H8;
+using ResidentQuery = H8;
+using CentroidScale = float;
+constexpr int SharedLanes = 32, MinLiveSplits = 64;
 #endif
 
 // For a shared operand, gfx11 can read both halves directly instead of
@@ -72,8 +79,7 @@ __device__ __forceinline__ F8 multiply_shared(const H8* tile, int index,
   return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(lhs, wmma_input(rhs),
                                                     accum);
 #else
-  int offset = (threadIdx.x & 16) ? Distance : 0;
-  return matrix_multiply(tile[index ^ offset], rhs, accum);
+  return matrix_multiply(tile[index], rhs, accum);
 #endif
 }
 
@@ -102,12 +108,14 @@ struct Wave {
   template <int Tiles, bool Packed>
   __device__ __forceinline__ void step(const H8* data, int start, int first,
                                        int last, float log_scale) {
-    const int col = threadIdx.x % 16;
+    const int lane = threadIdx.x % SharedLanes, col = lane % 16,
+              half = lane / 16;
     F8 score[Tiles] = {};
 #pragma unroll
     for (int i = 0; i < Fragments; ++i) {
       limit_lds_reads<Packed>(i);
-      const int index = Packed ? col * 16 + ((2 * i) ^ col) : i * 32 + col;
+      const int index =
+          Packed ? col * 16 + ((2 * i + half) ^ col) : i * 32 + lane;
 #pragma unroll
       for (int j = 0; j < Tiles; ++j) {
         score[j] = multiply_shared<Packed ? 1 : 16>(data + j * 512, index,
@@ -128,7 +136,7 @@ struct Wave {
       for (int j = 0; j < Tiles; ++j) {
 #pragma unroll
         for (int e = 0; e < 8; ++e) {
-          const int k = start + j * 16 + matrix_row(half, e);
+          const int k = start + j * 16 + half * HalfOffset + e * RowStride;
           if (k < first || k >= last) score[j][e] = -INFINITY;
         }
       }
@@ -166,11 +174,13 @@ struct Wave {
       prob[j] = __builtin_convertvector(p * ProbabilityScale, H8);
     }
     mass = fmaf(mass, alpha, pm + other_half(pm));
+    const int source = lane % SharedLanes;
 #pragma unroll
     for (int i = 0; i < Fragments; ++i) {
       limit_lds_reads<Packed>(i);
       const int x = 2 * (first_fragment() + i) + col / 8;
-      const int index = Packed ? x * 16 + ((col % 8) ^ x) : i * 32 + col;
+      const int index = Packed ? x * 16 + ((col % 8 + 8 * (source / 16)) ^ x)
+                               : i * 32 + source;
 #pragma unroll
       for (int j = 0; j < Tiles; ++j) {
         accum[i] = multiply_shared<Packed ? 8 : 16>(values + j * 512, index,
@@ -186,14 +196,18 @@ struct Wave {
 #pragma unroll
     for (int i = 0; i < Fragments; ++i) {
       F8 value = accum[i] * norm;
+      float* ptr = dst + 16 * (first_fragment() + i);
 #if defined(__gfx1100__)
+      // Store each lane's split contiguously. Only the merge needs to
+      // undo the even/odd WMMA layout. Prefill writes final outputs.
+      if constexpr (!Split) {
   #pragma unroll
-      for (int e = 0; e < 8; ++e)
-        dst[16 * (first_fragment() + i) + matrix_row(half, e)] = value[e];
-#else
-      __builtin_memcpy(dst + 16 * (first_fragment() + i) + 8 * half, &value,
-                       sizeof(value));
+        for (int e = 0; e < 8; ++e)
+          ptr[half * HalfOffset + e * RowStride] = value[e];
+        continue;
+      }
 #endif
+      __builtin_memcpy(ptr + 8 * half, &value, sizeof(value));
     }
     if constexpr (Split) {
       if (!half && first_fragment() == 0) {
@@ -241,7 +255,8 @@ using H4 = _Float16 __attribute__((ext_vector_type(4)));
 using F4 = float __attribute__((ext_vector_type(4)));
 
 // A vector contains four low nibbles followed by four high nibbles.
-__device__ __forceinline__ H4 dequantize_four(uint32_t codes, _Float16 scale) {
+__device__ __forceinline__ H4 dequantize_four(uint32_t codes,
+                                              CentroidScale scale) {
   const uint32_t index = codes & 0x07070707u;
 #if defined(__gfx1100__)
   // Select one byte per nibble. Bias each signed centroid c by 128 in
@@ -261,13 +276,18 @@ __device__ __forceinline__ H4 dequantize_four(uint32_t codes, _Float16 scale) {
   uint32_t r =
       (lower_centroids(index) & ~mask) | (upper_centroids(index) & mask);
   F4 f = __builtin_convertvector(__builtin_bit_cast(B4, r), F4);
-  return __builtin_convertvector(f * (float(scale) / 64.f), H4);
+  return __builtin_convertvector(f * scale, H4);
 #endif
 }
 
 __device__ __forceinline__ H8 dequantize(uint32_t word, _Float16 scale) {
-  H4 a = dequantize_four(word, scale);
-  H4 b = dequantize_four(word >> 4, scale);
+#if defined(__gfx1100__)
+  const CentroidScale factor = scale;
+#else
+  const CentroidScale factor = float(scale) / 64.f;
+#endif
+  H4 a = dequantize_four(word, factor);
+  H4 b = dequantize_four(word >> 4, factor);
   return __builtin_shufflevector(a, b, 0, 1, 2, 3, 4, 5, 6, 7);
 }
 
@@ -314,18 +334,16 @@ struct Reduction {
     }
   }
 
+#if defined(__gfx1100__)
   __device__ __forceinline__ void reduce(const float* src, int count, int lane,
                                          int wave = 0, int waves = 1) {
     int i = 4 * wave;
-#if defined(__gfx1100__)
     // A constant count lets gfx11 issue all four sets of reads together.
     // Keep the tail separate for odd split counts and small graph buckets.
     for (; i + 4 <= count; i += 4 * waves) add(src + i * Stride, 4, lane);
     if (i < count) add(src + i * Stride, count - i, lane);
-#else
-    for (; i < count; i += 4 * waves) add(src + i * Stride, count - i, lane);
-#endif
   }
+#endif
 };
 
 // A captured single-token decode can reserve 256 splits for a long prefix.
@@ -333,10 +351,12 @@ struct Reduction {
 __device__ __forceinline__ int live_splits(int reserved, int length) {
 #if defined(__gfx1100__)
   // Balance the two KV heads over 48 WGPs and cap the FP32 merge traffic.
-  const int target = length <= 4096 ? 32 : length <= 65536 ? 96 : 192;
+  const int target = length <= 4096    ? MinLiveSplits
+                     : length <= 65536 ? 96
+                                       : 192;
   return min(reserved, target);
 #else
-  return min(reserved, max(64, (length + 127) / 128));
+  return min(reserved, max(MinLiveSplits, (length + 127) / 128));
 #endif
 }
 
@@ -349,9 +369,18 @@ __global__ __launch_bounds__(256) void finish_decode(
   const int row = blockIdx.x, lane = threadIdx.x % 32;
   const int wave = threadIdx.x / 32, waves = blockDim.x / 32;
   const float* src = partials + int64_t(row) * splits * Stride;
-  if (direct && splits > 32) splits = live_splits(splits, lengths[row / Heads]);
+  if (direct && splits > MinLiveSplits)
+    splits = live_splits(splits, lengths[row / Heads]);
   Reduction r;
-  r.reduce(src, splits, lane, wave, waves);
+#if defined(__gfx1100__)
+  // Map the logical channel to the contiguous fragment stored by Wave.
+  // The LDS exchange and inverse rotation below use logical channels.
+  const int channel = (lane & 16) + (lane % 2) * 8 + (lane % 16) / 2;
+  r.reduce(src, splits, channel, wave, waves);
+#else
+  for (int i = 4 * wave; i < splits; i += 4 * waves)
+    r.add(src + i * Stride, splits - i, lane);
+#endif
   if (waves > 1) {
     extern __shared__ float shared[];
     float* dst = shared + wave * Stride;
@@ -364,7 +393,12 @@ __global__ __launch_bounds__(256) void finish_decode(
     matrix_lds_barrier();
     if (wave) return;
     r = {};
+#if defined(__gfx1100__)
     r.reduce(shared, waves, lane);
+#else
+    for (int i = 0; i < waves; i += 4)
+      r.add(shared + i * Stride, waves - i, lane);
+#endif
   }
   float inv = r.mass > 0.f ? 1.f / r.mass : 0.f;
 #pragma unroll
@@ -382,13 +416,69 @@ __global__ __launch_bounds__(256) void finish_decode(
     out[int64_t(row) * Head + lane + 32 * i] = r.values[i];
 }
 
+// For direct gfx1100 decode, form the query operand inside each split.
+// Two lanes per head in each wave own the two 32-element halves of a
+// 64-channel Hadamard block. The last butterfly exchanges halves and
+// produces both WMMA inputs, avoiding a separate query rotation launch.
+template <class T>
+struct DirectQueries {
+  Activation query;
+  const uint32_t* signs;
+
+  __device__ __forceinline__ void load(ResidentQuery (&dst)[4], int row,
+                                       float scale) const {
+    const int part = threadIdx.x / 16, half = part % 2;
+    const T* src = static_cast<const T*>(query.data) +
+                   (row / Heads) * query.token_stride +
+                   (row % Heads) * query.head_stride + part * 32;
+    const uint32_t mask = signs[part];
+    float v[32];
+#pragma unroll
+    for (int i = 0; i < 32; ++i) {
+      float x = float(src[i]);
+      // As in rotate(), unsafe rows are repaired in FP32 by finish_decode.
+      if (!(fabsf(x) <= 65504.f)) x = __builtin_nanf("");
+      v[i] = (mask >> i) & 1u ? -x : x;
+    }
+#pragma unroll
+    for (int delta = 1; delta < 32; delta *= 2) {
+#pragma unroll
+      for (int i = 0; i < 32; ++i) {
+        if (!(i & delta)) {
+          float a = v[i], b = v[i + delta];
+          v[i] = a + b;
+          v[i + delta] = a - b;
+        }
+      }
+    }
+    float peak = 0.f;
+    auto convert = [&](float x) {
+      x *= .125f;
+      peak = fmaxf(peak, fabsf(x));
+      return (_Float16)x;
+    };
+    constexpr int elements = sizeof(ResidentQuery) / sizeof(_Float16);
+    const int first = half * (16 - elements);
+#pragma unroll
+    for (int i = 0; i < 32; ++i) {
+      const float other = other_half(v[i]);
+      const int j = i % 16 - first;
+      if (j >= 0 && j < elements) {
+        dst[i / 16][j] = convert(v[i] + other);
+        dst[2 + i / 16][j] = convert(half ? other - v[i] : v[i] - other);
+      }
+    }
+    if (peak * scale > 2.f) dst[0][0] = (_Float16)__builtin_nanf("");
+  }
+};
+
 // A causal wave covers one position. A bidirectional wave covers
 // four. Direct decode uses one wave on RDNA4. On gfx1100 a pair of
 // waves splits the head at the 64-channel K scale boundary, exchanges
 // partial dot products once per tile, and accumulates disjoint V rows.
-template <int Waves, bool Bidirectional>
+template <int Waves, bool Bidirectional, class Queries>
 __device__ __forceinline__ void verify_range(
-    float* partials, const H8* rotated, PagedCache cache, const int32_t* table,
+    float* partials, Queries input, PagedCache cache, const int32_t* table,
     int64_t stride, int base, int count, int req, int initial, float scale) {
   constexpr int Group = Bidirectional ? 4 : 16;
   const int tid = threadIdx.x, lane = tid % 32;
@@ -396,7 +486,7 @@ __device__ __forceinline__ void verify_range(
   const int kv = blockIdx.y;
   constexpr bool Direct = Waves <= 2;
   constexpr int Fragments = Direct ? 8 / Waves : 8;
-  const int local = Direct ? 0 : wave * (16 / Group) + (lane % 16) / Group;
+  const int local = Waves == 2 ? 0 : wave * (16 / Group) + (lane % 16) / Group;
   const int q = base + min(count - 1, local);
   const int row = q * Heads + kv * Group + lane % Group;
   bool valid = initial > 0;
@@ -424,12 +514,16 @@ __device__ __forceinline__ void verify_range(
   const int end = (first / 16 + tiles * (split + 1) / splits) * 16;
   lo = max(lo, begin);
   hi = min(hi, end);
-  Wave<Fragments> state;
+  using Query = std::conditional_t<Waves == 2, ResidentQuery, H8>;
+  Wave<Fragments, Query> state;
+  if constexpr (Waves == 2) {
+    input.load(state.query, row, scale);
+  } else {
 #pragma unroll
-  for (int i = 0; i < Fragments; i++) {
-    const int x = Waves == 1 ? i + 8 * (lane / 16)
-                             : 2 * (state.first_fragment() + i) + lane / 16;
-    state.query[i] = rotated[row * 16 + x];
+    for (int i = 0; i < Fragments; i++) {
+      const int x = Waves == 1 ? i + 8 * (lane / 16) : 2 * i + lane / 16;
+      state.query[i] = input[row * 16 + x];
+    }
   }
   __shared__ H8 tile[Direct ? 256 : 512];
   auto* values = Direct ? tile : tile + 256;
@@ -522,9 +616,9 @@ __device__ __forceinline__ void verify_range(
                                (int64_t(row) * gridDim.z + split) * (Head + 2));
 }
 
-template <int Waves, bool Bidirectional>
+template <int Waves, bool Bidirectional, class Input>
 __global__ __launch_bounds__(Waves * 32) void verify(
-    float* partials, const H8* rotated, PagedCache cache, const int32_t* table,
+    float* partials, Input input, PagedCache cache, const int32_t* table,
     int64_t stride, const int32_t* map, const int32_t* lengths, int tokens,
     float scale) {
   constexpr int Queries = Waves <= 2 ? 1 : Waves * (Bidirectional ? 4 : 1);
@@ -545,7 +639,7 @@ __global__ __launch_bounds__(Waves * 32) void verify(
                                      : lengths[base + i] > 0);
       count = __ffs(__builtin_amdgcn_ballot_w32(stop)) - 1;
     }
-    verify_range<Waves, Bidirectional>(partials, rotated, cache, table, stride,
+    verify_range<Waves, Bidirectional>(partials, input, cache, table, stride,
                                        base, count, req, initial, scale);
     base += count;
   } while (Queries > 1 && base < limit);
@@ -622,7 +716,8 @@ __global__ __launch_bounds__(256) void expand(
   const int dim = wave * 16 + lane % 16;
   H8 v;
 #pragma unroll
-  for (int i = 0; i < 8; i++) v[i] = staged[1][matrix_row(lane / 16, i)][dim];
+  for (int i = 0; i < 8; i++)
+    v[i] = staged[1][(lane / 16) * HalfOffset + i * RowStride][dim];
   ptr[tid] = *reinterpret_cast<const H8*>(
       &staged[0][lane % 16][wave * 16 + (lane / 16) * 8]);
   ptr[tid + 256] = v;
@@ -676,8 +771,8 @@ __global__ __launch_bounds__(Waves * 32) void prefill(
   const int qend = prefix + base - start + 1 - low;
   const int k0 = window ? max(0, qend - window) / 32 * 32 : 0;
   const int k1 = qend + min(Waves, limit - base) - 1;
-  Wave<8, PrefillQuery> state;
-  constexpr int Elements = sizeof(PrefillQuery) / sizeof(_Float16);
+  Wave<8, ResidentQuery> state;
+  constexpr int Elements = sizeof(ResidentQuery) / sizeof(_Float16);
   const int first = (lane / 16) * (16 - Elements);
   const T* src = static_cast<const T*>(query.data) + q * query.token_stride +
                  head * query.head_stride;
@@ -714,14 +809,20 @@ int GroupedDecode<Waves, Bidirectional>::launch(
     float scale, int dtype, hipStream_t stream) {
   constexpr int heads = d128::Heads;
   auto launch = [&]<class T>() {
-    auto* rotated = reinterpret_cast<_Float16*>(out);
-    d128::rotate_queries<T>
-        <<<tokens * 8, 128, 0, stream>>>(rotated, query, signs, scale);
+    auto input = [&]() {
+      if constexpr (Waves == 2) {
+        return d128::DirectQueries<T>{query, signs};
+      } else {
+        auto* rotated = reinterpret_cast<_Float16*>(out);
+        d128::rotate_queries<T>
+            <<<tokens * 8, 128, 0, stream>>>(rotated, query, signs, scale);
+        return reinterpret_cast<const H8*>(rotated);
+      }
+    }();
     constexpr int tile = Waves <= 2 ? 1 : Waves * (Bidirectional ? 4 : 1);
     const dim3 grid((tokens + tile - 1) / tile, cache.heads, splits);
     d128::verify<Waves, Bidirectional><<<grid, Waves * 32, 0, stream>>>(
-        partials, reinterpret_cast<H8*>(rotated), cache, table, stride, map,
-        lengths, tokens, scale);
+        partials, input, cache, table, stride, map, lengths, tokens, scale);
     const int waves = std::min(8, (splits + 3) / 4);
     int bytes = waves > 1 ? waves * (d128::Head + 2) * sizeof(float) : 0;
     d128::finish_decode<T><<<tokens * heads, waves * 32, bytes, stream>>>(

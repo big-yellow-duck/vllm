@@ -142,15 +142,48 @@ def test_slot_bytes_match_kernel_layout(cache_dtype, slot_bytes):
     assert _format(cache_dtype).slot_bytes == slot_bytes
 
 
-def _kernel_scratch(elf: bytes, target: str, keep: str) -> dict[str, int]:
-    """private_segment_fixed_size of each kernel descriptor (.kd) whose name
-    contains `keep`."""
+def _elf_sections(elf: bytes) -> list[tuple[int, ...]]:
     shoff = struct.unpack_from("<Q", elf, 0x28)[0]
     shentsize, shnum = struct.unpack_from("<HH", elf, 0x3A)
-    secs = [
+    return [
         struct.unpack_from("<IIQQQQIIQQ", elf, shoff + i * shentsize)
         for i in range(shnum)
     ]
+
+
+def _check_d128_registers(elf: bytes, target: str) -> None:
+    """SGPRs can spill into VGPRs without using any private scratch."""
+    import msgspec
+
+    for _, kind, _, _, offset, size, *_ in _elf_sections(elf):
+        if kind != 7:  # SHT_NOTE
+            continue
+        end = offset + size
+        while offset + 12 <= end:
+            namesz, descsz, note_type = struct.unpack_from("<III", elf, offset)
+            name = offset + 12
+            desc = name + ((namesz + 3) & ~3)
+            offset = desc + ((descsz + 3) & ~3)
+            if note_type != 32 or elf[name : name + namesz] != b"AMDGPU\0":
+                continue
+            # NT_AMDGPU_METADATA covers every specialization in this object.
+            metadata = msgspec.msgpack.decode(elf[desc : desc + descsz])
+            kernels = metadata["amdhsa.kernels"]
+            assert kernels, f"Missing D128 kernel metadata for {target}"
+            spills = {
+                k[".name"]: (k[".sgpr_spill_count"], k[".vgpr_spill_count"])
+                for k in kernels
+                if k[".sgpr_spill_count"] or k[".vgpr_spill_count"]
+            }
+            assert not spills, f"{target} D128 register spills (SGPR, VGPR): {spills}"
+            return
+    pytest.fail(f"Missing D128 AMDGPU metadata for {target}")
+
+
+def _kernel_scratch(elf: bytes, target: str, keep: str) -> dict[str, int]:
+    """private_segment_fixed_size of each kernel descriptor (.kd) whose name
+    contains `keep`."""
+    secs = _elf_sections(elf)
     out = {}
     for _, sh_type, _, _, off, size, link, *_ in secs:
         if sh_type not in (2, 11):  # SHT_SYMTAB, SHT_DYNSYM
@@ -225,6 +258,7 @@ def test_kernels_have_no_scratch():
             continue
         kernels = _kernel_scratch(elf, target, keep)
         if any("d128" in name for name in kernels):
+            _check_d128_registers(elf, target)
             # The generic split reductions take only pointers and integers.
             # Their mangled names do not include the Octave namespace.
             kernels.update(_kernel_scratch(elf, target, "merge"))
@@ -1806,6 +1840,42 @@ def test_rdna_d128_packed_tile_tail(kv_heads):
             splits=splits,
         )
         torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
+
+
+@pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA D128 direct decode")
+@pytest.mark.parametrize("activation", [torch.bfloat16, torch.float16])
+def test_rdna_d128_direct_rotation(activation):
+    """Check strided Q, both K blocks, padded rows and the FP32 repair."""
+    from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
+
+    torch.manual_seed(29)
+    dev = "cuda"
+    arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    engine = TunedHipOctave(128, 128, arch)
+    dtype = "octave_k3v4"
+    fmt, signs = engine.layout(dtype), sq.sign_bits(128).to(dev)
+    table = torch.randperm(10, device=dev, dtype=torch.int32).view(2, 5)
+    cache = torch.empty(10, 2, BLOCK, fmt.slot_bytes, device=dev, dtype=torch.uint8)
+    k, v = torch.randn(2, 10 * BLOCK, 2, 128, device=dev, dtype=activation)
+    engine.store(k, v, cache, torch.arange(len(k), device=dev), signs, dtype)
+    # Offset and pad each head, as in a view of a fused projection.
+    q = torch.randn(5, 32, 137, device=dev, dtype=activation)[..., 1:129]
+    q[0, 0, 31] = 40
+    q[1, 7, 32] = 1000
+    q[2, 16, 79] = 1000
+    q[3, 31, 127] = 1e5 if activation == torch.bfloat16 else 1000
+    mapping = torch.tensor([0, 0, 1, 1, 99], device=dev, dtype=torch.int32)
+    end = 5 * BLOCK
+    lengths = torch.tensor(
+        [end - 2, end - 1, end - 1, end, 0], device=dev, dtype=torch.int32
+    )
+    ref = sq.reference_attention(q, cache, table, mapping, lengths, fmt, 128**-0.5)
+    for splits in (3, 32):
+        out = engine.decode(
+            q, cache, table, mapping, lengths, signs, dtype, splits=splits
+        )
+        torch.testing.assert_close(out, ref, atol=0.004, rtol=0.004)
+        assert not out[-1].count_nonzero()
 
 
 @pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA draft tiles")

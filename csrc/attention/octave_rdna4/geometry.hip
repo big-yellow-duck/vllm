@@ -415,15 +415,14 @@ __global__ __launch_bounds__(32) void scalar(
 }
 using H8 = _Float16 __attribute__((ext_vector_type(8)));
 using F8 = float __attribute__((ext_vector_type(8)));
-// RDNA3 distributes alternating result rows across the two half-waves.
-// Both halves must present identical 16-element inputs to WMMA.
-__device__ __forceinline__ int matrix_row(int half, int e) {
+// The low and high half-waves return alternating rows on gfx11 and
+// consecutive sets of eight rows on gfx12. Keep the two strides
+// constant so the compiler can fold them into unrolled LDS accesses.
 #if defined(__gfx1100__)
-  return 2 * e + half;
+constexpr int HalfOffset = 1, RowStride = 2;
 #else
-  return half * 8 + e;
+constexpr int HalfOffset = 8, RowStride = 1;
 #endif
-}
 
 #if defined(__gfx1100__)
 using H16 = _Float16 __attribute__((ext_vector_type(16)));
@@ -446,7 +445,8 @@ __device__ __forceinline__ H16 wmma_input(H8 x) {
 }
 #endif
 
-__device__ __forceinline__ F8 matrix_multiply(H8 a, H8 b, F8 c) {
+template <class Rhs>
+__device__ __forceinline__ F8 matrix_multiply(H8 a, Rhs b, F8 c) {
 #if defined(__gfx1100__)
   return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(wmma_input(a),
                                                     wmma_input(b), c);
@@ -744,7 +744,7 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
 #pragma unroll
       for (int e = 0; e < 8; ++e)
         if (!F::Wide || col < F::Tile)
-          s.partial[wave][matrix_row(half, e)][col] = score[e];
+          s.partial[wave][half * HalfOffset + e * RowStride][col] = score[e];
       matrix_lds_barrier();
       if (wave == 0) {
         score = {};
@@ -752,7 +752,7 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
 #pragma unroll
           for (int e = 0; e < 8; ++e)
             if (!F::Wide || col < F::Tile)
-              score[e] += s.partial[g][matrix_row(half, e)][col];
+              score[e] += s.partial[g][half * HalfOffset + e * RowStride][col];
         }
       }
     }
@@ -760,7 +760,8 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
       bool score_safe = true;
 #pragma unroll
       for (int e = 0; e < 8; ++e) {
-        int row = matrix_row(half, e), qi = row / bh, pos = posbase + col;
+        int row = half * HalfOffset + e * RowStride, qi = row / bh,
+            pos = posbase + col;
         bool live = row < F::Rows && qi < queries && qbase + qi < tokens &&
                     hbase + row % bh < group && col < count &&
                     (Group == 16 || (pos >= s.begin[qi] && pos < s.end[qi]));
@@ -841,7 +842,8 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
         b = *reinterpret_cast<const H8*>(&s.data.input.v[row][half * 8 ^ off]);
       }
 #pragma unroll
-      for (int e = 0; e < 8; ++e) accum[d][e] *= s.rs[matrix_row(half, e)];
+      for (int e = 0; e < 8; ++e)
+        accum[d][e] *= s.rs[half * HalfOffset + e * RowStride];
       accum[d] = matrix_multiply(a, b, accum[d]);
     }
     matrix_lds_barrier();
@@ -853,7 +855,7 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
     for (int d = 0; d < Vecs; ++d) {
 #pragma unroll
       for (int e = 0; e < 8; ++e) {
-        int row = matrix_row(half, e);
+        int row = half * HalfOffset + e * RowStride;
         if (row >= output_base && row < output_base + F::OutputRows &&
             wave * F::Cols + d * 16 + col < F::D)
           s.data.output[row - output_base][wave * F::Cols + d * 16 + col] =
