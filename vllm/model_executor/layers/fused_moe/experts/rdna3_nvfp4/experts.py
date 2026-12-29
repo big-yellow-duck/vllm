@@ -48,7 +48,10 @@ class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
 
     @staticmethod
     def _supports_parallel_config(moe_parallel_config: FusedMoEParallelConfig) -> bool:
-        return not moe_parallel_config.use_ep
+        return (
+            not moe_parallel_config.use_all2all_kernels
+            or moe_parallel_config.use_ag_rs_all2all_kernels
+        )
 
     @staticmethod
     def executed_activation_key(
@@ -154,7 +157,11 @@ class Rdna3FlydslNvFp4Experts(mk.FusedMoEExpertsModular):
     ) -> None:
         from .launch import moe_nvfp4
 
-        assert expert_map is None
+        if expert_map is not None:
+            # Remote experts and padded routes contribute zero on this rank.
+            valid = (topk_ids >= 0) & (topk_ids < global_num_experts)
+            local_ids = expert_map[topk_ids.clamp(0, global_num_experts - 1)]
+            topk_ids = torch.where(valid, local_ids, -1)
         assert self.w1_scale is not None and self.w2_scale is not None
         assert self.g1_alphas is not None and self.g2_alphas is not None
         if apply_router_weight_on_input:
