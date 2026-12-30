@@ -98,11 +98,11 @@ def test_fractional_q4_activation_grid(k):
 def test_glimmer_int4_octave_with_dflash2(vllm_runner):
     """Exercise both real packed checkpoints past the sliding window."""
     from vllm import SamplingParams
-    from vllm.platforms.rocm import on_gfx1100, on_rdna4
+    from vllm.platforms.rocm import on_gfx1100, on_gfx1151, on_rdna4
 
     if (
-        not (on_rdna4() or on_gfx1100())
-        or current_platform.get_device_total_memory() < 23 << 30
+        not (on_rdna4() or on_gfx1100() or on_gfx1151())
+        or torch.cuda.get_device_properties(0).total_memory < 23 << 30
     ):
         pytest.skip("The INT4 target and assistant require a 24 GB D128 GPU")
 

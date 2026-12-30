@@ -40,7 +40,7 @@ struct Format {
 };
 // gfx12 register-lane exchange avoids the LDS permutation path.
 __device__ __forceinline__ float sx(float x, int delta) {
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   return __shfl_xor(x, delta, 32);
 #else
   uint32_t bits = __float_as_uint(x);
@@ -424,13 +424,13 @@ using F8 = float __attribute__((ext_vector_type(8)));
 // The low and high half-waves return alternating rows on gfx11 and
 // consecutive sets of eight rows on gfx12. Keep the two strides
 // constant so the compiler can fold them into unrolled LDS accesses.
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
 constexpr int HalfOffset = 1, RowStride = 2;
 #else
 constexpr int HalfOffset = 8, RowStride = 1;
 #endif
 
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
 using H16 = _Float16 __attribute__((ext_vector_type(16)));
 __device__ __forceinline__ H16 pair_halves(H8 lo, H8 hi) {
   return __builtin_shufflevector(lo, hi, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
@@ -453,7 +453,7 @@ __device__ __forceinline__ H16 wmma_input(H8 x) {
 
 template <class Rhs>
 __device__ __forceinline__ F8 matrix_multiply(H8 a, Rhs b, F8 c) {
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(wmma_input(a),
                                                     wmma_input(b), c);
 #else
@@ -610,7 +610,12 @@ __global__ __launch_bounds__(32 * F::Waves) void matrix(
                       (F::D + 2);
     dst[0] = __builtin_nanf("");
   }
+#if defined(__gfx1151__)
+  // Keep the mask in LDS to avoid an SGPR spill in D128 K3V3 prefill.
+  const uint32_t& unsafe_mask = s.unsafe;
+#else
   const uint32_t unsafe_mask = s.unsafe;
+#endif
   if (s.valid == s.unsafe) return;
   int first = 0x7fffffff, last = 0;
   for (int i = 0; i < queries; ++i)

@@ -13,7 +13,7 @@ from .geometry import OctaveGeometry
 
 
 class HipOctave:
-    """Paged Octave on gfx1100 (D128) and gfx1200/gfx1201, with FP32 attention output.
+    """Paged Octave on gfx1100/gfx1151 (D128) and gfx1200/gfx1201 with FP32 output.
 
     Callers supply valid page indices and unique live write slots. Q and K are
     post-RoPE. The contiguous int32 sign words follow the Octave format.
@@ -23,7 +23,7 @@ class HipOctave:
         if not torch.version.hip:
             raise RuntimeError("Dense Octave requires PyTorch built for ROCm")
         if arch not in ("gfx1200", "gfx1201") and not (
-            arch == "gfx1100" and geometry.head_dim == 128
+            arch in ("gfx1100", "gfx1151") and geometry.head_dim == 128
         ):
             raise ValueError(
                 f"Unsupported dense Octave target {arch} for D={geometry.head_dim}"

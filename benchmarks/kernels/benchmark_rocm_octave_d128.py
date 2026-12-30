@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Time one dense D128 Glimmer attention layer on gfx1100 or RDNA4.
+"""Time one dense D128 Glimmer attention layer on gfx1100, gfx1151 or RDNA4.
 
     python benchmarks/kernels/benchmark_rocm_octave_d128.py --check --glimmer
     python benchmarks/kernels/benchmark_rocm_octave_d128.py --window 2048
@@ -16,8 +16,8 @@ import argparse
 import math
 
 import torch
-from triton.testing import do_bench_cudagraph
 
+from vllm.triton_utils import triton
 from vllm.v1.attention.ops import rocm_octave as sq
 from vllm.v1.attention.ops.rocm_octave_rdna4 import TunedHipOctave
 
@@ -125,7 +125,7 @@ def benchmark(engine, n, t, page, window, draft, check, glimmer):
             )
 
     run()
-    ms = do_bench_cudagraph(run, rep=50, return_mode="median")
+    ms = triton.testing.do_bench_cudagraph(run, rep=50, return_mode="median")
     error = "-"
     if check:
         max_error = check_output(

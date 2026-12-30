@@ -81,17 +81,31 @@ def recommend_splits(
                 # One workgroup owns the query and all sixteen heads.
                 target = 128 if capacity <= 2048 else 256
                 splits = min(_ceil2(target / tokens), _ceil2(capacity / 64))
+                if arch == "gfx1151":
+                    # Match live_splits in geometry_128.hip during capture.
+                    splits = min(splits, 32 if capacity <= 4096 else 60)
                 return min(maximum, max(2, splits))
             # Each wave handles one causal query or four bidirectional queries.
             tile = 8 if causal else 16
             waves = 8 if causal else 4
             blocks = math.ceil(tokens / tile) * kv_heads
-            if arch == "gfx1100":
-                # Balance the grouped grid across 48 WGPs. Glimmer's
-                # 16-token target and draft each need 12 splits at W=2048.
-                # Longer prefixes amortize more parallelism and merge work.
-                per_wgp = 8 if capacity <= 8192 else 16 if capacity <= 65536 else 32
-                splits = max(4, math.ceil(48 * per_wgp / (blocks * waves)))
+            if arch in ("gfx1100", "gfx1151"):
+                # Keep short-context reduction order stable for DFlash2.
+                # Smaller grids here reduced speculative acceptance on gfx1151.
+                if arch == "gfx1151" and capacity > 16384:
+                    # 20 WGPs. Only the two-KV-head target benefits from
+                    # doubling the grid beyond 64K.
+                    target = 20 * (48 if causal and capacity > 65536 else 24)
+                    # Five splits distribute 16-token target tiles evenly
+                    # across 20 WGPs even with several requests.
+                    minimum = 5 if causal else 4
+                else:
+                    # Original gfx1100 schedule for 48 WGPs.
+                    minimum = 4
+                    target = 48 * (
+                        8 if capacity <= 8192 else 16 if capacity <= 65536 else 32
+                    )
+                splits = max(minimum, math.ceil(target / (blocks * waves)))
                 return min(maximum, max(2, min(splits, _ceil2(capacity / 64))))
             splits = _ceil2(1024 / (blocks * waves))
             return min(maximum, max(2, min(splits, _ceil2(capacity / 256))))

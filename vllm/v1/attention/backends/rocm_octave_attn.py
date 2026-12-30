@@ -4,7 +4,7 @@
 
 KV cache format and reference: `vllm/v1/attention/ops/rocm_octave.py`.
 RDNA3/CDNA3 D256 use the kernel tiers in `csrc/attention/octave_attn.cu`.
-RDNA4 and gfx1100 D128 use `rocm_octave_rdna4_attn.py`.
+RDNA4 and gfx1100/gfx1151 D128 use `rocm_octave_rdna4_attn.py`.
 See `docs/design/rocm_octave.md`.
 
 Decode, MTP verification and short continuation chunks (every request with

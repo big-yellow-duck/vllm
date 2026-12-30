@@ -350,7 +350,8 @@ def test_octave_dense_capabilities(monkeypatch, rdna4):
 
 @pytest.mark.parametrize("backend", [None, AttentionBackendEnum.ROCM_OCTAVE])
 @pytest.mark.parametrize("non_causal", [False, True])
-def test_gfx1100_octave_d128_selection(monkeypatch, backend, non_causal):
+@pytest.mark.parametrize("arch", ["gfx1100", "gfx1151"])
+def test_gfx11_octave_d128_selection(monkeypatch, backend, non_causal, arch):
     from vllm.platforms import rocm
     from vllm.utils.import_utils import resolve_obj_by_qualname
     from vllm.v1.attention.backends.rocm_octave_attn import (
@@ -362,9 +363,12 @@ def test_gfx1100_octave_d128_selection(monkeypatch, backend, non_causal):
         RocmOctaveRdna4MetadataBuilder,
     )
 
-    monkeypatch.setattr(rocm, "on_gfx1100", lambda: True)
+    monkeypatch.setattr(rocm, "on_gfx1100", lambda: arch == "gfx1100")
+    monkeypatch.setattr(rocm, "on_gfx1151", lambda: arch == "gfx1151")
     monkeypatch.setattr(rocm, "on_rdna4", lambda: False)
-    monkeypatch.setattr(rocm, "get_rdna_version", lambda: 3.0)
+    monkeypatch.setattr(
+        rocm, "get_rdna_version", lambda: 3.5 if arch == "gfx1151" else 3.0
+    )
     config = AttentionSelectorConfig(
         head_size=128,
         dtype=torch.bfloat16,
@@ -386,6 +390,7 @@ def test_gfx1100_octave_d128_selection(monkeypatch, backend, non_causal):
     assert original.get_builder_cls() is RocmOctaveMetadataBuilder
 
     monkeypatch.setattr(rocm, "on_gfx1100", lambda: False)
+    monkeypatch.setattr(rocm, "on_gfx1151", lambda: False)
     with pytest.raises(ValueError, match="head_size"):
         select(backend, config)
 

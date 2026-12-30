@@ -608,17 +608,20 @@ def _shares_layout_with_ultraquant(backend_class: type["AttentionBackend"]) -> b
 def _layer_backend_path(
     backend: AttentionBackendEnum, config: "AttentionSelectorConfig"
 ) -> str:
-    # Octave has separate metadata builders for gfx1100 D128 and D256.
+    # Octave has separate metadata builders for gfx11 D128 and D256.
     # Select by layer, including the draft model, before capability checks.
     if (
         backend == AttentionBackendEnum.ROCM_OCTAVE
         and config.head_size == 128
-        and on_gfx1100()
+        and (on_gfx1100() or on_gfx1151())
         and not backend.is_overridden()
     ):
-        return (
-            "vllm.v1.attention.backends.rocm_octave_rdna4_attn.Gfx1100OctaveD128Backend"
+        from vllm.v1.attention.backends.rocm_octave_rdna4_attn import (
+            Gfx11OctaveD128Backend,
         )
+
+        cls = Gfx11OctaveD128Backend
+        return f"{cls.__module__}.{cls.__qualname__}"
     return backend.get_path()
 
 

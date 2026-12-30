@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Dense Octave adapter for RDNA4 and gfx1100 D128."""
+"""Dense Octave adapter for RDNA4 and gfx1100/gfx1151 D128."""
 
 from functools import lru_cache
 
@@ -364,7 +364,7 @@ class RocmOctaveRdna4AttentionImpl(AttentionImpl):
         return output
 
 
-class Gfx1100OctaveD128Backend(RocmOctaveAttentionBackend):
+class Gfx11OctaveD128Backend(RocmOctaveAttentionBackend):
     """Use the dense adapter for D128 while D256 keeps its RDNA3 kernels."""
 
     @classmethod

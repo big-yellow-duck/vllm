@@ -30,7 +30,7 @@ All three architectures support heads of size 256 with 64 rotary dimensions
 (`partial_rotary_factor = 0.25`), as used by the Qwen3-Next, Qwen3.5,
 Qwen3.6 and Qwen3.8 families.
 
-On gfx1100 and RDNA4, dense attention also supports heads of size 128 with
+On gfx1100, gfx1151 and RDNA4, dense attention supports heads of size 128 with
 a configured rotary width of 128, including the interleaved RoPE and NoPE
 layers of Muse Glimmer 1.5. The backend accepts full or sliding attention
 and a uniform causal or bidirectional mask per batch. The original D256
@@ -39,7 +39,7 @@ sinks, attention soft-capping and encoder attention are unsupported.
 The RDNA4 sparse QSA path still requires D=256/RoPE=64.
 
 RDNA3 and CDNA3 D256 decode support GQA groups of 1, 2, 4, 6, or 8 query
-heads per KV head. The dense adapter for RDNA4 and gfx1100 D128 also
+heads per KV head. The dense D128 adapter on RDNA4, gfx1100 and gfx1151 also
 has a generic kernel for other positive integer ratios. The ratio is computed
 per GPU.
 For example, Qwen3.5-122B-A10B has 32 query heads and 2 KV heads. TP=2 gives
@@ -142,9 +142,9 @@ is missing. The kernels in this tree use HIP. A FlyDSL kernel
 the same tests, and report a clear error when `flydsl` is not installed.
 
 `ROCM_OCTAVE` selects the native implementation for RDNA3, CDNA3, or RDNA4.
-Runtime testing covers `gfx1100`, `gfx942` (MI300), `gfx1201` (ROCm 10), and
+Runtime testing covers `gfx1100`, `gfx1151`, `gfx942` (MI300), `gfx1201` and
 `gfx1200`. CMake builds the RDNA3/CDNA3 sources and registers
-their ops when the target list includes `gfx1100` or `gfx942`. For other
+their ops for builds including `gfx1100`, `gfx1150`, `gfx1151` or `gfx942`. For other
 targets in the same build, those architecture-specific kernels compile as
 empty stubs. Kernel dispatch identifies other RDNA3 targets as unvalidated.
 
@@ -155,7 +155,7 @@ empty stubs. Kernel dispatch identifies other RDNA3 targets as unvalidated.
 | Decode | WMMA | MFMA (`v_mfma_i32_16x16x32_i8`) | WMMA and scalar kernels |
 | Prefill | WMMA | MFMA | Streamed WMMA, FP16-expanded WMMA, and packed HIP |
 
-For gfx1100 and RDNA4, CMake compiles the shared D128 kernels in
+For gfx1100, gfx1151 and RDNA4, CMake compiles the shared D128 kernels in
 `csrc/attention/octave_rdna4/` into the same `_C` extension. Only RDNA4
 builds the D256 kernels from this directory. The kernels use the same Octave
 cache formats and causal metadata. Dense prefill selects a path based on
@@ -165,6 +165,10 @@ prefill unpacks the prefix for reuse across query positions. The packed
 path can run with one split and no split scratch. The metadata builder
 reserves shared workspace before graph capture. RDNA4 also provides
 packed sparse attention for QSA.
+
+For D128, gfx1151 uses the gfx1100 WMMA layout with its own split schedule. The
+K3V3 prefill kernel reads the query safety mask from shared memory to avoid
+spilling a scalar register on gfx1151.
 
 For D256, gfx1151 and gfx1150 run the gfx1100 WMMA kernels. gfx1151 matches
 gfx1100's register file (1536 VGPRs per SIMD) and compiles them unchanged.
@@ -206,12 +210,12 @@ decode uses two layouts.
 | Mask | KV heads | Work per wave | Waves per workgroup |
 | --- | ---: | --- | --- |
 | Causal, RDNA4 | 2 | 16 heads of one query | 1, 8 or 16 |
-| Causal, gfx1100 | 2 | 16 heads, half the channels for direct decode | 2 or 8 |
+| Causal, gfx1100 and gfx1151 | 2 | 16 heads, half the channels for direct decode | 2 or 8 |
 | Bidirectional | 8 | 4 heads each of four queries | 4 |
 
 Up to 16 positions share one unpacked K/V tile. For a full 16-position
 causal block on RDNA4, eight waves load K and eight load V. Uneven grids
-and gfx1100 use eight waves per block. Below eight tokens per request on
+and both gfx11 targets use eight waves per block. Below eight tokens per request on
 average, causal decode feeds K directly into WMMA and bidirectional
 decode uses the general packed path.
 When a tile crosses a request boundary, the kernel processes each
@@ -227,28 +231,34 @@ the start of the request.
 
 The verification kernel partitions the prefix in units of 16 keys. It
 prefetches two tiles for grouped causal blocks and one for bidirectional
-blocks. On gfx1100, the grouped split count distributes work over 48
-workgroup processors. A single 16-token verification request with a
-2,048-token window uses 12 splits for both the target and assistant.
+blocks. For a single 16-token request, both gfx11 targets use 12 splits
+through 8K capacity and 24 through 16K. Keeping this reduction order
+preserves speculative acceptance on short Glimmer requests. Above 16K,
+gfx1151 sizes the grid for 20 workgroup processors, using 15 splits for
+both the target and assistant. Above 64K, the target uses 30 splits
+and the assistant keeps 15. On gfx1100, the grid covers 48 workgroup
+processors with 24 splits through 64K and 48 above that.
 
 The lanes decode the two nibble planes of each packed word and transpose V in
-shared memory. Direct decode uses a single wave on RDNA4. On gfx1100,
+shared memory. Direct decode uses a single wave on RDNA4. On gfx11,
 two waves divide K at its 64-channel scale boundary. Each wave rotates
 its half of the query in registers, so direct decode skips the separate
 query rotation launch. The waves add their QK contributions in shared
-memory and accumulate separate halves of V. Each gfx1100 half-wave
+memory and accumulate separate halves of V. Each gfx11 half-wave
 supplies the same 16 WMMA inputs. Alternating
 output rows keep even and odd probabilities in separate half-waves, so
 the V transpose places tokens in the same order. The graph can reserve
 up to 256 splits and choose the active count from the live sequence length
-on the GPU. On gfx1100 each lane writes its FP32 partials contiguously.
+on the GPU. On gfx1151, direct decode caps the active count at 32 splits
+through 4,096 tokens and 60 beyond that, limiting FP32 merge traffic.
+On gfx11 each lane writes its FP32 partials contiguously.
 The last kernel restores channel order during the merge and inverts the
 value rotation once per row.
 
 For longer causal prefills with two KV heads and 32 query heads, a
 staging kernel restores packed prefix rows to the original basis and
 appends the current unquantized K/V chunk. The two matrices share an
-FP16 workspace in WMMA operand order. Each gfx1100 wave retains a full
+FP16 workspace in WMMA operand order. Each gfx11 wave retains a full
 query fragment across tiles and reads both halves of K and V from LDS.
 A sliding layer stages at most `W-1` prefix rows plus the chunk. Each
 staging buffer costs 1,024 bytes per position, rounded to 32 positions.
@@ -260,7 +270,7 @@ Normalized queries can have large individual components. The D128
 kernel checks the magnitude of the rotated query used with packed keys.
 For raw keys, large FP16 and BF16 query values that fit FP16 can be used
 directly with FP32 accumulation. Rows outside the supported numerical range
-are recomputed in FP32. On gfx1100, the tiled prefill checks 16 heads per
+are recomputed in FP32. On gfx11, the tiled prefill checks 16 heads per
 workgroup. If one or more heads need repair, all 16 waves partition the
 visible keys of each flagged row and merge the FP32 results in LDS. This
 avoids leaving a single wave to scan a long prefix.
@@ -315,6 +325,21 @@ took 8.0, 19.6 and 468 microseconds. These are repeated calls over the
 same pages. End-to-end generation also includes weight projections and
 other model operations.
 
+#### Glimmer D128 on gfx1151
+
+On a Radeon 8060S with ROCm 10, the same target workload uses shuffled
+256-token pages to match Glimmer with DFlash2. Times are the median of
+three runs of the HIP graph benchmark in microseconds per layer.
+
+| Full context | Decode, 1 token | Verify, 16 tokens |
+| ---: | ---: | ---: |
+| 32,768 | 39.6 | 325 |
+| 131,072 | 150 | 1,311 |
+| 262,144 | 329 | 2,555 |
+
+At 32,768 tokens, a 1,024-token tiled prefill took 16.2 milliseconds.
+With a 2,048-token sliding window, it took 1.16 milliseconds.
+
 #### Serving benchmarks
 
 TBD: `vllm bench serve` (random prompts, no prefix reuse) TTFT and TPOT at
@@ -337,7 +362,7 @@ python benchmarks/attention_benchmarks/benchmark.py \
     --batch-specs q1s100k q4s100k q2ks100k
 ```
 
-### D128 dense attention on gfx1100 and RDNA4
+### D128 dense attention on gfx1100, gfx1151 and RDNA4
 
 For a supported D128 decoder, pass `--attention-backend ROCM_OCTAVE`
 and `--kv-cache-dtype octave_k3v4`. For a compatible DFlash2 assistant,

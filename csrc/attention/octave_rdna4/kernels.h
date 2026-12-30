@@ -126,7 +126,7 @@ struct TiledPrefill {
                     const int32_t* starts, const int32_t* lengths,
                     const uint32_t* signs, int requests, int tokens,
                     int buffers, int capacity, float scale, int dtype,
-                    bool gfx1100, hipStream_t stream);
+                    bool gfx11, hipStream_t stream);
 };
 
 template <int D>

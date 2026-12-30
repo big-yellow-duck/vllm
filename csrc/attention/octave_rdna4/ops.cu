@@ -170,7 +170,7 @@ void check_launch(int status) {
 int dense_dim(const Tensor& x, bool geometry) {
 #ifdef VLLM_OCTAVE_D128_ONLY
   STD_TORCH_CHECK(x.dim() == 3 && geometry && x.size(2) == 128,
-                  "gfx1100 dense Octave requires D128");
+                  "gfx11 dense Octave requires D128");
 #else
   STD_TORCH_CHECK(
       x.dim() == 3 && (x.size(2) == kHeadDim || (geometry && x.size(2) == 128)),
@@ -179,12 +179,12 @@ int dense_dim(const Tensor& x, bool geometry) {
   return x.size(2);
 }
 
-bool on_gfx1100() {
+bool on_gfx11() {
 #ifdef VLLM_OCTAVE_D128_ONLY
   return true;
-#elif defined(VLLM_ROCM_GFX1100)
-  return std::string_view(get_device_prop()->gcnArchName)
-      .starts_with("gfx1100");
+#elif defined(VLLM_ROCM_GFX11)
+  const std::string_view arch(get_device_prop()->gcnArchName);
+  return arch.starts_with("gfx1100") || arch.starts_with("gfx1151");
 #else
   return false;
 #endif
@@ -195,10 +195,10 @@ auto grouped_decode_kernel(int tokens, int64_t requests, int64_t splits,
   using geometry::GroupedDecode;
   if (cache.non_causal_lens) return GroupedDecode<4, true>::launch;
   if (tokens < 8 * requests)
-    return on_gfx1100() ? GroupedDecode<2>::launch : GroupedDecode<1>::launch;
+    return on_gfx11() ? GroupedDecode<2>::launch : GroupedDecode<1>::launch;
   // Prefer 16-position tiles for complete groups of 32 workgroups.
   const int64_t blocks = requests * cache.heads * splits;
-  if (tokens == 16 * requests && blocks % 32 == 0 && !on_gfx1100())
+  if (tokens == 16 * requests && blocks % 32 == 0 && !on_gfx11())
     return GroupedDecode<16>::launch;
   return GroupedDecode<8>::launch;
 }
@@ -316,8 +316,8 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
             reinterpret_cast<uintptr_t>(tiles->const_data_ptr()) % 16 == 0,
         "Expected aligned FP16 staging with a multiple of 32 keys");
     if (x.tokens == 0) return;
-    const bool gfx1100 = on_gfx1100();
-    const auto launch = (window || x.tokens <= 128) && !gfx1100
+    const bool gfx11 = on_gfx11();
+    const auto launch = (window || x.tokens <= 128) && !gfx11
                             ? geometry::TiledPrefill<4>::launch
                             : geometry::TiledPrefill<8>::launch;
     check_launch(
@@ -325,7 +325,7 @@ void prefill(const Tensor& out, const Tensor& query, const Tensor& key,
                x.query, k, v, x.cache, x.table, block_table.stride(0),
                vector_data<int32_t>(starts, requests + 1, device),
                vector_data<int32_t>(lengths, requests, device), x.signs,
-               requests, x.tokens, buffers, capacity, scale, x.dtype, gfx1100,
+               requests, x.tokens, buffers, capacity, scale, x.dtype, gfx11,
                get_current_cuda_stream(device.index())));
     return;
   }

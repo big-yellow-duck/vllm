@@ -38,7 +38,8 @@ def _arch() -> str | None:
 ARCH = _arch()
 D128_SUPPORTED = ARCH == "rdna4" or (
     ARCH == "rdna3"
-    and torch.cuda.get_device_properties(0).gcnArchName.split(":")[0] == "gfx1100"
+    and torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    in ("gfx1100", "gfx1151")
 )
 pytestmark = pytest.mark.skipif(
     ARCH is None or (ARCH != "rdna4" and not hasattr(torch.ops._C, "octave_decode")),
@@ -216,9 +217,10 @@ def _offload_bundles(data: bytes) -> Iterator[tuple[str, bytes]]:
             if version not in (2, 3) or method != 1:
                 pos += 1
                 continue
-            if sys.version_info < (3, 14):
-                pytest.skip("compressed offload bundles need compression.zstd")
-            from compression import zstd
+            if sys.version_info >= (3, 14):
+                from compression import zstd
+            else:
+                zstd = pytest.importorskip("zstandard")
 
             size_fmt, header = ("<I", 24) if version == 2 else ("<Q", 32)
             (total,) = struct.unpack_from(size_fmt, data, pos + 8)
@@ -1646,9 +1648,17 @@ def test_d128_packed_workspace_covers_split_schedule(kv_heads, capacity):
         assert recommend_splits(**args, budget=budget) == recommend_splits(**args)
 
 
-@pytest.mark.parametrize("causal", [False, True])
-def test_gfx1100_d128_grouped_splits(causal):
-    """A 16-token target or assistant tile should cover all 48 WGPs."""
+@pytest.mark.parametrize(
+    "arch,causal,expected",
+    [
+        ("gfx1100", True, (12, 12, 24, 24, 24, 48)),
+        ("gfx1100", False, (12, 12, 24, 24, 24, 48)),
+        ("gfx1151", True, (12, 12, 24, 15, 15, 30)),
+        ("gfx1151", False, (12, 12, 24, 15, 15, 15)),
+    ],
+)
+def test_gfx11_d128_grouped_splits(causal, arch, expected):
+    """Size a 16-token target or assistant grid for each GPU."""
     from vllm.v1.attention.ops.rocm_octave_rdna4.splits import recommend_splits
 
     args = dict(
@@ -1662,14 +1672,38 @@ def test_gfx1100_d128_grouped_splits(causal):
         specialized_fast=False,
         causal=causal,
     )
-    assert recommend_splits(**args, capacity=2048, arch="gfx1100") == 12
+    capacities = (2048, 8192, 16384, 16385, 65536, 262144)
+    assert (
+        tuple(recommend_splits(**args, capacity=n, arch=arch) for n in capacities)
+        == expected
+    )
     assert recommend_splits(**args, capacity=2048, arch="gfx1201") == 8
+    batch = dict(args, requests=4, tokens=64)
+    batch_splits = 6 if arch == "gfx1100" else 5 if causal else 4
+    assert recommend_splits(**batch, capacity=32768, arch=arch) == batch_splits
     partial = 16 * 32 * 130 * 4
     for budget in (0, partial, 8 * partial, 64 * partial):
-        splits = recommend_splits(
-            **args, capacity=262144, arch="gfx1100", budget=budget
-        )
+        splits = recommend_splits(**args, capacity=262144, arch=arch, budget=budget)
         assert splits == 1 or splits * partial <= budget
+
+
+def test_gfx1151_d128_direct_splits():
+    from vllm.v1.attention.ops.rocm_octave_rdna4.splits import recommend_splits
+
+    args = dict(
+        tokens=1,
+        heads=32,
+        kv_heads=2,
+        requests=1,
+        page_size=256,
+        cache_dtype="octave_k3v4",
+        head_dim=128,
+        specialized_fast=False,
+    )
+    assert recommend_splits(**args, capacity=4096, arch="gfx1151") == 32
+    assert recommend_splits(**args, capacity=4097, arch="gfx1151") == 60
+    assert recommend_splits(**args, capacity=262144, arch="gfx1151") == 60
+    assert recommend_splits(**args, capacity=262144, arch="gfx1100") == 256
 
 
 @pytest.mark.skipif(not D128_SUPPORTED, reason="RDNA D128 dense attention")

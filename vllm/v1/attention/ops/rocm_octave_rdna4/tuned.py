@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Dense Octave dispatch for RDNA4 and gfx1100 D128."""
+"""Dense Octave dispatch for RDNA4 and gfx1100/gfx1151 D128."""
 
 from math import gcd, isfinite, prod
 

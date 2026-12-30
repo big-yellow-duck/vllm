@@ -40,14 +40,14 @@ __device__ __forceinline__ float other_half(float x) {
 // Store V in the same token order as the score fragment. This lets PV
 // consume probabilities without an even/odd transpose in the inner loop.
 __device__ __forceinline__ int value_half(int t) {
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   return t % 2;
 #else
   return t / 8;
 #endif
 }
 __device__ __forceinline__ int value_element(int t) {
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   return t / 2;
 #else
   return t % 8;
@@ -58,7 +58,7 @@ __device__ __forceinline__ int value_element(int t) {
 // half-wave. Grouped verification uses smaller fragments to leave room
 // for unpacking and prefetching the next tile. SharedLanes counts the
 // distinct LDS addresses used by a wave for one operand load.
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
 using ResidentQuery = H16;
 using CentroidScale = _Float16;
 constexpr int SharedLanes = 16, MinLiveSplits = 32;
@@ -74,7 +74,7 @@ constexpr int SharedLanes = 32, MinLiveSplits = 64;
 template <int Distance, class Rhs>
 __device__ __forceinline__ F8 multiply_shared(const H8* tile, int index,
                                               Rhs rhs, F8 accum) {
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   H16 lhs = pair_halves(tile[index], tile[index ^ Distance]);
   return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(lhs, wmma_input(rhs),
                                                     accum);
@@ -85,7 +85,7 @@ __device__ __forceinline__ F8 multiply_shared(const H8* tile, int index,
 
 template <bool Packed>
 __device__ __forceinline__ void limit_lds_reads(int i) {
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   // Limit pending LDS reads to two pairs: one prefill dimension (two
   // tiles) or two packed dimensions. Hoisting all pairs hurts occupancy.
   if (!Packed || i % 2 == 0) __builtin_amdgcn_sched_barrier(0);
@@ -197,7 +197,7 @@ struct Wave {
     for (int i = 0; i < Fragments; ++i) {
       F8 value = accum[i] * norm;
       float* ptr = dst + 16 * (first_fragment() + i);
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
       // Store each lane's split contiguously. Only the merge needs to
       // undo the even/odd WMMA layout. Prefill writes final outputs.
       if constexpr (!Split) {
@@ -258,7 +258,7 @@ using F4 = float __attribute__((ext_vector_type(4)));
 __device__ __forceinline__ H4 dequantize_four(uint32_t codes,
                                               CentroidScale scale) {
   const uint32_t index = codes & 0x07070707u;
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   // Select one byte per nibble. Bias each signed centroid c by 128 in
   // the constant tables. FP16 bits 0x4c00 | (c + 128) encode 18 + c/64,
   // so subtracting 18 is exact, even for the smallest cache scales.
@@ -281,7 +281,7 @@ __device__ __forceinline__ H4 dequantize_four(uint32_t codes,
 }
 
 __device__ __forceinline__ H8 dequantize(uint32_t word, _Float16 scale) {
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   const CentroidScale factor = scale;
 #else
   const CentroidScale factor = float(scale) / 64.f;
@@ -334,7 +334,7 @@ struct Reduction {
     }
   }
 
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   __device__ __forceinline__ void reduce(const float* src, int count, int lane,
                                          int wave = 0, int waves = 1) {
     int i = 4 * wave;
@@ -349,7 +349,10 @@ struct Reduction {
 // A captured single-token decode can reserve 256 splits for a long prefix.
 // Limit the work on short prefixes without a host read or a graph change.
 __device__ __forceinline__ int live_splits(int reserved, int length) {
-#if defined(__gfx1100__)
+#if defined(__gfx1151__)
+  // Two KV heads and 60 splits give six workgroups per WGP on gfx1151.
+  return min(reserved, length <= 4096 ? MinLiveSplits : 60);
+#elif defined(__GFX11__)
   // Balance the two KV heads over 48 WGPs and cap the FP32 merge traffic.
   const int target = length <= 4096    ? MinLiveSplits
                      : length <= 65536 ? 96
@@ -372,7 +375,7 @@ __global__ __launch_bounds__(256) void finish_decode(
   if (direct && splits > MinLiveSplits)
     splits = live_splits(splits, lengths[row / Heads]);
   Reduction r;
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   // Map the logical channel to the contiguous fragment stored by Wave.
   // The LDS exchange and inverse rotation below use logical channels.
   const int channel = (lane & 16) + (lane % 2) * 8 + (lane % 16) / 2;
@@ -393,7 +396,7 @@ __global__ __launch_bounds__(256) void finish_decode(
     matrix_lds_barrier();
     if (wave) return;
     r = {};
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
     r.reduce(shared, waves, lane);
 #else
     for (int i = 0; i < waves; i += 4)
@@ -416,7 +419,7 @@ __global__ __launch_bounds__(256) void finish_decode(
     out[int64_t(row) * Head + lane + 32 * i] = r.values[i];
 }
 
-// For direct gfx1100 decode, form the query operand inside each split.
+// For direct gfx11 decode, form the query operand inside each split.
 // Two lanes per head in each wave own the two 32-element halves of a
 // 64-channel Hadamard block. The last butterfly exchanges halves and
 // produces both WMMA inputs, avoiding a separate query rotation launch.
@@ -473,7 +476,7 @@ struct DirectQueries {
 };
 
 // A causal wave covers one position. A bidirectional wave covers
-// four. Direct decode uses one wave on RDNA4. On gfx1100 a pair of
+// four. Direct decode uses one wave on RDNA4. On gfx11 a pair of
 // waves splits the head at the 64-channel K scale boundary, exchanges
 // partial dot products once per tile, and accumulates disjoint V rows.
 template <int Waves, bool Bidirectional, class Queries>
@@ -645,7 +648,7 @@ __global__ __launch_bounds__(Waves * 32) void verify(
   } while (Queries > 1 && base < limit);
 }
 
-constexpr int Gfx1100RepairWaves = 16;
+constexpr int Gfx11RepairWaves = 16;
 
 template <class T>
 __global__ void finish_prefill(float* out, Activation query, Activation key,
@@ -653,8 +656,8 @@ __global__ void finish_prefill(float* out, Activation query, Activation key,
                                const int32_t* table, int64_t stride,
                                const int32_t* starts, const int32_t* lengths,
                                int requests, const uint32_t* sgn, float scale) {
-#if defined(__gfx1100__)
-  constexpr int Waves = Gfx1100RepairWaves;
+#if defined(__GFX11__)
+  constexpr int Waves = Gfx11RepairWaves;
   const int wave = threadIdx.x / 32, lane = threadIdx.x % 32;
   const int row = blockIdx.x * Waves + wave;
 #else
@@ -664,7 +667,7 @@ __global__ void finish_prefill(float* out, Activation query, Activation key,
   bool safe = rotate<T>(v, query, row, sgn, scale);
 #pragma unroll
   for (int i = 0; i < 4; i++) v[i] = out[int64_t(row) * Head + lane + i * 32];
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   // One outlier can otherwise leave a single wave scanning the whole
   // prefix. Check one row per wave, then split each repair across the
   // workgroup. All waves must visit the same set of rows in the same order.
@@ -769,7 +772,7 @@ __global__ __launch_bounds__(Waves * 32) void prefill(
   // A non-aligned request owns its first partial tile, and regular
   // tiles end at the next boundary. No query is computed twice.
   const int full = (tokens + Waves - 1) / Waves;
-#if defined(__gfx1100__)
+#if defined(__GFX11__)
   // Schedule both KV heads of the longest causal tiles first. The extra
   // workgroups for ragged starts keep their original request indices.
   const int block = blockIdx.y * gridDim.x + blockIdx.x;
@@ -888,7 +891,7 @@ int TiledPrefill<Waves>::launch(float* out, _Float16* tiles, Activation query,
                                 const int32_t* lengths, const uint32_t* signs,
                                 int requests, int tokens, int buffers,
                                 int capacity, float scale, int dtype,
-                                bool gfx1100, hipStream_t stream) {
+                                bool gfx11, hipStream_t stream) {
   auto* data = reinterpret_cast<H8*>(tiles);
   auto launch = [&]<class T>() {
     // Bound transient storage independently of the number of prompts.
@@ -902,7 +905,7 @@ int TiledPrefill<Waves>::launch(float* out, _Float16* tiles, Activation query,
           out, query, data, starts, lengths, requests, capacity, cache.window,
           first, active, tokens, scale);
     }
-    const int waves = gfx1100 ? d128::Gfx1100RepairWaves : 4;
+    const int waves = gfx11 ? d128::Gfx11RepairWaves : 4;
     d128::finish_prefill<T>
         <<<tokens*(d128::Heads / waves), waves * 32, 0, stream>>>(
             out, query, key, value, cache, table, stride, starts, lengths,
