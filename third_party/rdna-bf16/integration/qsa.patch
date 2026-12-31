@@ -1,0 +1,131 @@
+--- a/vllm/models/qwen4_exp/amd/qsa.py
++++ b/vllm/models/qwen4_exp/amd/qsa.py
+@@ -695,6 +695,7 @@
+         output: torch.Tensor,
+         qkv: torch.Tensor | None = None,
+         gate: torch.Tensor | None = None,
++        index_qk: torch.Tensor | None = None,
+     ) -> None:
+         # query/key/value are None when the fused prepare runs inside the
+         # indexer launch, which then writes the gate into ``gate``.
+@@ -723,6 +724,7 @@
+             qkv=qkv,
+             slot_mapping=main_metadata.slot_mapping,
+             gate_out=gate,
++            index_qk=index_qk,
+         )
+         if selected.shape != (
+             num_tokens,
+@@ -758,6 +760,19 @@
+             token_to_req=indexer_metadata.token_to_req,
+         )
+ 
++    def _project_attention_inputs(
++        self, hidden_states: torch.Tensor
++    ) -> tuple[torch.Tensor, torch.Tensor | None]:
++        from integration.gdn import project
++
++        pair = project(
++            hidden_states, self.qkv_proj, self.indexer.index_qk_proj, family="qsa"
++        )
++        if pair is not None:
++            return pair
++        qkv, _ = self.qkv_proj(hidden_states)
++        return qkv, None
++
+     def attend_gated(
+         self,
+         positions: torch.Tensor,
+@@ -767,7 +782,7 @@
+         logits), both [tokens, heads * head_dim]; forward applies
+         o_proj(output * sigmoid(gate))."""
+         assert self.use_fused_qsa_prepare
+-        qkv, _ = self.qkv_proj(hidden_states)
++        qkv, index_qk = self._project_attention_inputs(hidden_states)
+         num_tokens = hidden_states.shape[0]
+         # Norm/RoPE/gate and the K/V cache write happen inside the QSA run.
+         attn_output = qkv.new_empty(num_tokens, self.num_heads, self.head_dim)
+@@ -781,6 +796,7 @@
+             attn_output,
+             qkv=qkv,
+             gate=gate,
++            index_qk=index_qk,
+         )
+         return attn_output.view(num_tokens, -1), gate.view(num_tokens, -1)
+ 
+@@ -793,7 +809,7 @@
+             flat_output, gate = self.attend_gated(positions, hidden_states)
+             output, _ = self.o_proj(flat_output * torch.sigmoid(gate))
+             return output
+-        qkv, _ = self.qkv_proj(hidden_states)
++        qkv, index_qk = self._project_attention_inputs(hidden_states)
+         num_tokens = hidden_states.shape[0]
+ 
+         q, k, v, gate = self._project_qkv_gate(qkv, positions)
+@@ -801,7 +817,9 @@
+         key = k.view(num_tokens, self.num_kv_heads, self.head_dim)
+         value = v.view(num_tokens, self.num_kv_heads, self.head_dim)
+         attn_output = torch.empty_like(query)
+-        self._run_qsa(hidden_states, positions, query, key, value, attn_output)
++        self._run_qsa(
++            hidden_states, positions, query, key, value, attn_output, index_qk=index_qk
++        )
+         flat_output = attn_output.view(num_tokens, -1)
+         if gate is not None:
+             flat_output = flat_output * torch.sigmoid(gate)
+--- a/vllm/models/qwen4_exp/amd/qsa_indexer.py
++++ b/vllm/models/qwen4_exp/amd/qsa_indexer.py
+@@ -172,9 +172,14 @@
+     def project(
+         self,
+         hidden_states: torch.Tensor,
++        index_qk: torch.Tensor | None = None,
+     ) -> tuple[torch.Tensor, torch.Tensor]:
+         """Project replicated Q/K and split, leaving both operands unrotated."""
+-        qk, _ = self.index_qk_proj(hidden_states)
++        if index_qk is None:
++            qk, _ = self.index_qk_proj(hidden_states)
++        else:
++            # A graph can pad QKV rows beyond the live indexer slice.
++            qk = index_qk[: hidden_states.shape[0]]
+         return qk.split(
+             (
+                 self.index_n_heads * self.index_head_dim,
+@@ -187,9 +192,10 @@
+         self,
+         hidden_states: torch.Tensor,
+         positions: torch.Tensor,
++        index_qk: torch.Tensor | None = None,
+     ) -> tuple[torch.Tensor, torch.Tensor]:
+         """Project replicated Q/K, normalize+rotate Q, and preserve raw K."""
+-        q_raw, token_k = self.project(hidden_states)
++        q_raw, token_k = self.project(hidden_states, index_qk)
+         q = q_raw.reshape(-1, self.index_n_heads, self.index_head_dim)
+         q = apply_qsa_rmsnorm(
+             self.q_layernorm,
+@@ -386,6 +392,7 @@
+         qkv: torch.Tensor | None = None,
+         slot_mapping: torch.Tensor | None = None,
+         gate_out: torch.Tensor | None = None,
++        index_qk: torch.Tensor | None = None,
+     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
+         """Return fixed-width request-relative token indices padded with `-1`.
+ 
+@@ -418,7 +425,7 @@
+         if attn.use_fused_qsa_prepare:
+             if qkv is None or slot_mapping is None:
+                 raise ValueError("fused QSA prepare requires qkv and slot_mapping")
+-            projected_q, raw_keys = self.project(hidden_states)
++            projected_q, raw_keys = self.project(hidden_states, index_qk)
+             q, main_outputs = self._fused_prepare(
+                 projected_q,
+                 raw_keys,
+@@ -431,7 +438,7 @@
+                 gate_out,
+             )
+         else:
+-            q, token_k = self.project_qk(hidden_states, positions)
++            q, token_k = self.project_qk(hidden_states, positions, index_qk)
+             self._update_and_compress(
+                 token_k,
+                 positions,

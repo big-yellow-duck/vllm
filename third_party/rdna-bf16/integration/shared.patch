@@ -1,0 +1,29 @@
+--- a/vllm/model_executor/models/qwen3_moe.py
++++ b/vllm/model_executor/models/qwen3_moe.py
+@@ -123,6 +123,12 @@
+         self.expert_gate = expert_gate
+ 
+     def forward(self, x):
++        if getattr(self.act_fn, "_rdna_shared_candidate", False):
++            from integration.shared import project
++
++            result = project(self, x)
++            if result is not None:
++                return result
+         gate_up, _ = self.gate_up_proj(x)
+         out = maybe_fused_act_quant(self.act_fn, gate_up, self.down_proj)
+         out, _ = self.down_proj(out)
+--- a/vllm/models/qwen4_exp/amd/model.py
++++ b/vllm/models/qwen4_exp/amd/model.py
+@@ -180,6 +180,11 @@
+         super().__init__(
+             vllm_config=vllm_config, prefix=prefix, reduce_results=reduce_results
+         )
++        if self.shared_expert is not None:
++            from integration.shared import activation_enabled
++
++            act = self.shared_expert.act_fn
++            act._rdna_shared_candidate = activation_enabled(act)
+         if self.replicate_shared_expert and not self.is_sequence_parallel:
+             # Reduce routed outputs before adding replicated shared outputs.
+             # SP then slices the result to avoid summing shared outputs again via RS.

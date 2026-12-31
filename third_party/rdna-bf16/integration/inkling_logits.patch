@@ -1,0 +1,19 @@
+--- a/vllm/models/inkling2/amd/model.py
++++ b/vllm/models/inkling2/amd/model.py
+@@ -19,7 +19,7 @@
+ 
+ from vllm.config import VllmConfig
+ from vllm.distributed import tensor_model_parallel_all_reduce
+-from vllm.model_executor.layers.logits_processor import LogitsProcessor
++from integration.inkling_logits import RDNAInklingLogits as LogitsProcessor
+ from vllm.model_executor.layers.vocab_parallel_embedding import (
+     ParallelLMHead,
+     VocabParallelEmbedding,
+@@ -391,6 +391,7 @@
+             org_vocab_size=text_config.vocab_size,
+             soft_cap=text_config.final_logit_softcapping,
+         )
++        self.logits_processor.configure_tp(self.lm_head, vllm_config.parallel_config)
+ 
+     def get_language_model(self) -> nn.Module:
+         return self

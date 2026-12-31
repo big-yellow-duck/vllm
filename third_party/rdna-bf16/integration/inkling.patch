@@ -1,0 +1,25 @@
+--- a/vllm/models/inkling/amd/moe.py
++++ b/vllm/models/inkling/amd/moe.py
+@@ -26,6 +26,8 @@
+ from torch import nn
+ from torch.nn.parameter import Parameter
+ from transformers import InklingTextConfig
++
++from integration import sink_mm
+ 
+ import vllm.envs as envs
+ from vllm.config import get_current_vllm_config
+@@ -336,11 +338,11 @@
+             self._unit = torch.ones(
+                 self.n_experts, dtype=torch.float32, device=x.device
+             )
+-        raw = x @ self.w13_weight.view(-1, x.shape[-1]).T  # (T, S*2F)
++        raw = sink_mm(x, self.w13_weight.view(-1, x.shape[-1]))  # (T, S*2F)
+         h = sink_silu_mul_epilogue(
+             raw, self._unit, gammas, self._unit, self.n_experts, x.dtype
+         )
+-        return h @ self.w2_weight.T  # (T, D)
++        return sink_mm(h, self.w2_weight)  # (T, D)
+ 
+ 
+ class InklingSinkExpertsLinear(nn.Module):

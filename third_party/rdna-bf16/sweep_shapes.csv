@@ -1,0 +1,176 @@
+id,n,k,kind,source
+0,151936,2048,head,Qwen3-30B-A3B TP1
+1,75968,2048,head,Qwen3-30B-A3B TP2
+2,151936,2560,head,Qwen3-4B TP1
+3,75968,2560,head,Qwen3-4B TP2
+4,248320,2048,head,Qwen4-35B-A3B / Qwen3.6-35B-A3B TP1
+5,124160,2048,head,Qwen4-35B-A3B / Qwen3.6-35B-A3B TP2
+6,128256,4096,head,Llama3-8B TP1
+7,64128,4096,head,Llama3-8B TP2
+8,32000,4096,head,Mistral-7B / Llama2-7B TP1
+9,16000,4096,head,Mistral-7B / Llama2-7B TP2
+10,248320,4096,head,Qwen3.5-9B TP1
+11,124160,4096,head,Qwen3.5-9B TP2
+12,248320,5120,head,Qwen3.8-27B TP1
+13,124160,5120,head,Qwen3.8-27B TP2
+14,262144,2816,head,Gemma4-26B-A4B TP1
+15,131072,2816,head,Gemma4-26B-A4B TP2
+16,262144,5376,head,Gemma4-31B TP1
+17,131072,5376,head,Gemma4-31B TP2
+18,202048,6656,head,Muse-Glimmer-1.5-30B TP1
+19,101024,6656,head,Muse-Glimmer-1.5-30B TP2
+20,128256,8192,head,Llama3-70B TP1
+21,64128,8192,head,Llama3-70B TP2
+22,32320,5120,head,DSpark draft TP4
+23,5120,2048,dense,Qwen3-30B-A3B QKV
+24,2048,4096,dense,Qwen3-30B-A3B O
+25,6144,2560,dense,Qwen3-4B QKV
+26,2560,4096,dense,Qwen3-4B O
+27,19456,2560,dense,Qwen3-4B gate-up
+28,2560,9728,dense,Qwen3-4B down
+29,2048,7168,dense,vLLM guard small
+30,6144,4096,dense,mistralai/Mistral-7B-v0.1 TP1 | meta-llama/Llama-2-7b-hf TP2 | meta-llama/Llama-3-8b TP1 | meta-llama/Llama-3.1-8B-Instruct TP1
+31,3072,4096,dense,mistralai/Mistral-7B-v0.1 TP2 | meta-llama/Llama-3-8b TP2 | meta-llama/Llama-3.1-8B-Instruct TP2
+32,4096,4096,dense,mistralai/Mistral-7B-v0.1 TP1 | meta-llama/Llama-2-7b-hf TP1 | meta-llama/Llama-3-8b TP1 | meta-llama/Llama-3.1-8B-Instruct TP1
+33,4096,2048,dense,mistralai/Mistral-7B-v0.1 TP2 | meta-llama/Llama-2-7b-hf TP2 | meta-llama/Llama-3-8b TP2 | meta-llama/Llama-3.1-8B-Instruct TP2 | deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP1
+34,28672,4096,dense,mistralai/Mistral-7B-v0.1 TP1 | meta-llama/Llama-3-8b TP1 | meta-llama/Llama-3.1-8B-Instruct TP1
+35,14336,4096,dense,mistralai/Mistral-7B-v0.1 TP2 | meta-llama/Llama-3-8b TP2 | meta-llama/Llama-3.1-8B-Instruct TP2
+36,4096,14336,dense,mistralai/Mistral-7B-v0.1 TP1 | meta-llama/Llama-3-8b TP1 | meta-llama/Llama-3.1-8B-Instruct TP1
+37,4096,7168,dense,mistralai/Mistral-7B-v0.1 TP2 | meta-llama/Llama-3-8b TP2 | meta-llama/Llama-3.1-8B-Instruct TP2
+38,12288,4096,dense,meta-llama/Llama-2-7b-hf TP1
+39,22016,4096,dense,meta-llama/Llama-2-7b-hf TP1
+40,11008,4096,dense,meta-llama/Llama-2-7b-hf TP2
+41,4096,11008,dense,meta-llama/Llama-2-7b-hf TP1
+42,4096,5504,dense,meta-llama/Llama-2-7b-hf TP2
+43,15360,5120,dense,meta-llama/Llama-2-13b-hf TP1
+44,7680,5120,dense,meta-llama/Llama-2-13b-hf TP2
+45,5120,5120,dense,meta-llama/Llama-2-13b-hf TP1 | Qwen/Qwen2.5-32B-Instruct TP1
+46,5120,2560,dense,meta-llama/Llama-2-13b-hf TP2 | Qwen/Qwen2.5-32B-Instruct TP2
+47,27648,5120,dense,meta-llama/Llama-2-13b-hf TP1 | Qwen/Qwen2.5-32B-Instruct TP2
+48,13824,5120,dense,meta-llama/Llama-2-13b-hf TP2
+49,5120,13824,dense,meta-llama/Llama-2-13b-hf TP1 | Qwen/Qwen2.5-32B-Instruct TP2
+50,5120,6912,dense,meta-llama/Llama-2-13b-hf TP2
+51,10240,8192,dense,meta-llama/Llama-2-70b-hf TP1 | meta-llama/Llama-3.3-70B-Instruct TP1 | Qwen/Qwen2.5-72B-Instruct TP1
+52,5120,8192,dense,meta-llama/Llama-2-70b-hf TP2 | meta-llama/Llama-3.3-70B-Instruct TP2 | Qwen/Qwen2.5-72B-Instruct TP2
+53,8192,8192,dense,meta-llama/Llama-2-70b-hf TP1 | meta-llama/Llama-3.3-70B-Instruct TP1 | Qwen/Qwen2.5-72B-Instruct TP1
+54,8192,4096,dense,meta-llama/Llama-2-70b-hf TP2 | meta-llama/Llama-3.3-70B-Instruct TP2 | Qwen/Qwen2.5-72B-Instruct TP2
+55,57344,8192,dense,meta-llama/Llama-2-70b-hf TP1 | meta-llama/Llama-3.3-70B-Instruct TP1
+56,28672,8192,dense,meta-llama/Llama-2-70b-hf TP2 | meta-llama/Llama-3.3-70B-Instruct TP2
+57,8192,28672,dense,meta-llama/Llama-2-70b-hf TP1 | meta-llama/Llama-3.3-70B-Instruct TP1
+58,8192,14336,dense,meta-llama/Llama-2-70b-hf TP2 | meta-llama/Llama-3.3-70B-Instruct TP2
+59,18432,16384,dense,meta-llama/Llama-3.1-405b-hf TP1
+60,9216,16384,dense,meta-llama/Llama-3.1-405b-hf TP2
+61,16384,16384,dense,meta-llama/Llama-3.1-405b-hf TP1
+62,16384,8192,dense,meta-llama/Llama-3.1-405b-hf TP2
+63,106496,16384,dense,meta-llama/Llama-3.1-405b-hf TP1
+64,53248,16384,dense,meta-llama/Llama-3.1-405b-hf TP2
+65,16384,53248,dense,meta-llama/Llama-3.1-405b-hf TP1
+66,16384,26624,dense,meta-llama/Llama-3.1-405b-hf TP2
+67,14336,12288,dense,mistralai/Mistral-Large-Instruct-2407 TP1 | CohereLabs/c4ai-command-a-03-2025 TP1
+68,7168,12288,dense,mistralai/Mistral-Large-Instruct-2407 TP2 | CohereLabs/c4ai-command-a-03-2025 TP2
+69,12288,12288,dense,mistralai/Mistral-Large-Instruct-2407 TP1 | CohereLabs/c4ai-command-a-03-2025 TP1
+70,12288,6144,dense,mistralai/Mistral-Large-Instruct-2407 TP2 | CohereLabs/c4ai-command-a-03-2025 TP2
+71,57344,12288,dense,mistralai/Mistral-Large-Instruct-2407 TP1
+72,28672,12288,dense,mistralai/Mistral-Large-Instruct-2407 TP2
+73,12288,28672,dense,mistralai/Mistral-Large-Instruct-2407 TP1
+74,12288,14336,dense,mistralai/Mistral-Large-Instruct-2407 TP2
+75,4608,3584,dense,Qwen/Qwen2.5-7B-Instruct TP1
+76,2304,3584,dense,Qwen/Qwen2.5-7B-Instruct TP2
+77,3584,3584,dense,Qwen/Qwen2.5-7B-Instruct TP1
+78,3584,1792,dense,Qwen/Qwen2.5-7B-Instruct TP2
+79,37888,3584,dense,Qwen/Qwen2.5-7B-Instruct TP1
+80,18944,3584,dense,Qwen/Qwen2.5-7B-Instruct TP2
+81,3584,18944,dense,Qwen/Qwen2.5-7B-Instruct TP1
+82,3584,9472,dense,Qwen/Qwen2.5-7B-Instruct TP2
+83,7168,5120,dense,Qwen/Qwen2.5-32B-Instruct TP1
+84,3584,5120,dense,Qwen/Qwen2.5-32B-Instruct TP2
+85,55296,5120,dense,Qwen/Qwen2.5-32B-Instruct TP1
+86,5120,27648,dense,Qwen/Qwen2.5-32B-Instruct TP1
+87,59136,8192,dense,Qwen/Qwen2.5-72B-Instruct TP1
+88,29568,8192,dense,Qwen/Qwen2.5-72B-Instruct TP2
+89,8192,29568,dense,Qwen/Qwen2.5-72B-Instruct TP1
+90,8192,14784,dense,Qwen/Qwen2.5-72B-Instruct TP2
+91,3072,2048,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP1
+92,1536,2048,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP2
+93,2048,2048,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP2 | deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP1
+94,2048,1024,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP2
+95,576,2048,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP1
+96,576,1024,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP2
+97,21888,2048,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP1
+98,10944,2048,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP2
+99,2048,10944,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP1
+100,2048,5472,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP2
+101,2816,2048,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP1
+102,1408,2048,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP2
+103,2048,1408,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP1
+104,2048,704,dense,deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct TP2
+105,73728,12288,dense,CohereLabs/c4ai-command-a-03-2025 TP1
+106,36864,12288,dense,CohereLabs/c4ai-command-a-03-2025 TP2
+107,12288,36864,dense,CohereLabs/c4ai-command-a-03-2025 TP1
+108,12288,18432,dense,CohereLabs/c4ai-command-a-03-2025 TP2
+109,12288,2048,dense,Qwen4 TP1 gdn_qkvz
+110,9216,2048,dense,Qwen4 TP1 qsa_qkv
+111,8192,256,dense,Qwen4 TP1 hc_up
+112,2048,512,dense,Qwen4 TP1 shared_down
+113,2304,1536,dense,Inkling-2-Mini TP2 target attn_out | Inkling-2-Mini TP2 DSpark out
+114,32,2048,dense,Qwen4 TP2 derived gdn_ba
+115,64,2048,dense,Qwen4 TP1 gdn_ba
+116,640,2048,dense,Qwen4 TP1 qsa_indexer
+117,1024,2048,dense,Qwen4 TP1 shared_gate_up
+118,4608,2048,dense,Qwen4 TP2 derived qsa_qkv
+119,6144,2048,dense,Qwen4 TP2 derived gdn_qkvz
+120,10240,2048,dense,Qwen4 TP1 ple_kv
+121,512,2304,dense,Inkling-2-Mini TP2 target key_or_value
+122,1024,2304,dense,Inkling-2-Mini TP1 target key_or_value | Inkling-2-Mini TP2 DSpark context_kv
+123,3280,2304,dense,Inkling-2-Mini TP2 target query_side
+124,4304,2304,dense,Inkling-2-Mini TP2 target merged_qkvr
+125,6552,2304,dense,Inkling-2-Mini TP1 target query_side
+126,8600,2304,dense,Inkling-2-Mini TP1 target merged_qkvr
+127,100512,2304,head,Inkling-2-Mini TP2 target lm_head
+128,201024,2304,head,Inkling-2-Mini TP1 target lm_head
+129,2304,3072,dense,Inkling-2-Mini TP1 target attn_out | Inkling-2-Mini TP1 DSpark out
+130,4608,3072,dense,Inkling-2-Small TP2 target attn_out | Inkling-2-Small TP2 DSpark out
+131,6144,3072,dense,Inkling TP2 target sink_down
+132,3328,4096,dense,Inkling-Small TP2 target local_qkvr | Inkling-Small TP2 target full_qkvr
+133,6656,4096,dense,Inkling-Small TP1 target local_qkvr | Inkling-Small TP1 target full_qkvr
+134,16384,4096,dense,Inkling-Small TP2 target dense_gate_up
+135,32768,4096,dense,Inkling-Small TP1 target dense_gate_up
+136,512,4608,dense,Inkling-2-Small TP2 target key_or_value
+137,1024,4608,dense,Inkling-2-Small TP1 target key_or_value | Inkling-2-Small TP2 DSpark context_kv
+138,6552,4608,dense,Inkling-2-Small TP2 target query_side
+139,7576,4608,dense,Inkling-2-Small TP2 target merged_qkvr
+140,13104,4608,dense,Inkling-2-Small TP1 target query_side
+141,15152,4608,dense,Inkling-2-Small TP1 target merged_qkvr
+142,100512,4608,head,Inkling-2-Small TP2 target lm_head
+143,201024,4608,head,Inkling-2-Small TP1 target lm_head
+144,96,5120,dense,NVIDIA Qwen3.8-27B QAD merged BA
+145,4608,6144,dense,Inkling-2-Small TP1 target attn_out | Inkling-2-Small TP1 DSpark out
+146,5632,6144,dense,Inkling TP2 target full_qkvr
+147,6144,6144,dense,Inkling TP1 target sink_down | Inkling TP2 target sink_gate_up
+148,6656,6144,dense,Inkling TP2 target local_qkvr
+149,11264,6144,dense,Inkling TP1 target full_qkvr
+150,13312,6144,dense,Inkling TP1 target local_qkvr
+151,24576,6144,dense,Inkling TP2 target dense_gate_up
+152,49152,6144,dense,Inkling TP1 target dense_gate_up
+153,1664,6656,dense,Muse Glimmer assistant kernel projection
+154,256,8192,dense,Qwen4 TP1 hc_final_down
+155,272,8192,dense,Qwen4 TP1 hc_down_inject
+156,4096,8192,dense,Inkling-Small TP1 MTP input_proj | Inkling-Small TP2 target dense_down | Inkling-Small TP2 MTP input_proj
+157,6144,8192,dense,Inkling TP1 target attn_out
+158,6144,12288,dense,Inkling TP1 MTP input_proj | Inkling TP2 target dense_down | Inkling TP2 MTP input_proj
+159,4096,16384,dense,Inkling-Small TP1 target dense_down
+160,6144,24576,dense,Inkling TP1 target dense_down
+161,2048,2304,dense,Inkling-2-Mini TP1 DSpark context_kv
+162,2560,2304,dense,Inkling-2-Mini TP2 DSpark qkv
+163,5120,2304,dense,Inkling-2-Mini TP1 DSpark qkv
+164,9216,2304,dense,Inkling-2-Mini TP2 DSpark gate_up
+165,18432,2304,dense,Inkling-2-Mini TP1 DSpark gate_up
+166,2048,4608,dense,Inkling-2-Small TP1 DSpark context_kv
+167,2304,4608,dense,Inkling-2-Mini TP2 DSpark down
+168,4096,4608,dense,Inkling-2-Small TP2 DSpark qkv
+169,8192,4608,dense,Inkling-2-Small TP1 DSpark qkv
+170,18432,4608,dense,Inkling-2-Small TP2 DSpark gate_up
+171,36864,4608,dense,Inkling-2-Small TP1 DSpark gate_up
+172,2304,9216,dense,Inkling-2-Mini TP1 DSpark down
+173,4608,9216,dense,Inkling-2-Small TP2 DSpark down
+174,4608,18432,dense,Inkling-2-Small TP1 DSpark down

@@ -1,0 +1,2 @@
+rdna-bf16/** -text
+rdna-bf16/**/*.patch -whitespace

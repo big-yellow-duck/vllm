@@ -1,0 +1,23 @@
+--- a/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py
++++ b/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py
+@@ -1759,8 +1759,18 @@
+         # ============================================================
+         qkvz_in = hidden_states if qkvz_input is None else qkvz_input
+         if self._ba_stream is None:
+-            mixed_qkvz, _ = self.in_proj_qkvz(qkvz_in)
+-            ba, _ = self.in_proj_ba(hidden_states)
++            from integration.gdn import project
++
++            pair = (
++                project(hidden_states, self.in_proj_qkvz, self.in_proj_ba)
++                if qkvz_input is None
++                else None
++            )
++            if pair is None:
++                mixed_qkvz, _ = self.in_proj_qkvz(qkvz_in)
++                ba, _ = self.in_proj_ba(hidden_states)
++            else:
++                mixed_qkvz, ba = pair
+         else:
+             # Hide the tiny ba GEMM on the aux stream. Only under CUDA graph
+             # capture: eagerly the stream switch costs more host time than it

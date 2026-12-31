@@ -1,0 +1,36 @@
+--- a/vllm/models/qwen4_exp/amd/hyperconnection.py
++++ b/vllm/models/qwen4_exp/amd/hyperconnection.py
+@@ -278,9 +278,13 @@
+             lowrank = self.input_mix_weight_down(xn)
+             injection = None
+ 
+-        lowrank = hc_silu(lowrank, self.hc_count)
+-        gate = self.input_mix_weight_up(lowrank)  # [M, D]
+-        block_input = hc_gate_mix(xn, gate, self.hc_count)
++        from integration.hc import project
++
++        block_input = project(xn, lowrank, self.input_mix_weight_up, self.hc_count)
++        if block_input is None:
++            lowrank = hc_silu(lowrank, self.hc_count)
++            gate = self.input_mix_weight_up(lowrank)  # [M, D]
++            block_input = hc_gate_mix(xn, gate, self.hc_count)
+ 
+         return hidden_states, block_input, injection
+ 
+@@ -337,9 +341,13 @@
+             lowrank = self.input_mix_weight_down(xn)
+             injection = None
+ 
+-        lowrank = hc_silu(lowrank, self.hc_count)
+-        gate = self.input_mix_weight_up(lowrank)  # [M, D]
+-        block_input = hc_gate_mix(xn, gate, self.hc_count)
++        from integration.hc import project
++
++        block_input = project(xn, lowrank, self.input_mix_weight_up, self.hc_count)
++        if block_input is None:
++            lowrank = hc_silu(lowrank, self.hc_count)
++            gate = self.input_mix_weight_up(lowrank)  # [M, D]
++            block_input = hc_gate_mix(xn, gate, self.hc_count)
+ 
+         return hidden_states, block_input, injection
+ 

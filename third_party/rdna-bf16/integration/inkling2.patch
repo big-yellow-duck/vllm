@@ -1,0 +1,38 @@
+--- a/vllm/models/inkling2/amd/attention.py
++++ b/vllm/models/inkling2/amd/attention.py
+@@ -8,6 +8,8 @@
+ 
+ import torch
+ from torch import nn
++
++from integration import functional_linear
+ 
+ from vllm.compilation.breakable_cudagraph import eager_break_during_capture
+ from vllm.config import VllmConfig, get_current_vllm_config
+@@ -320,13 +322,13 @@
+     ) -> list[torch.Tensor]:
+         weight = self.qkvr.weight
+         if x_k is x_q and x_v is x_q:
+-            projected = nn.functional.linear(x_q, weight)
++            projected = functional_linear(x_q, weight)
+             return list(projected.split(self.split_sizes, dim=-1)[:6])
+         q_side, kv_size = sum(self.split_sizes[:4]), self.split_sizes[4]
+         k_end = q_side + kv_size
+-        projected = nn.functional.linear(x_q, weight[: sum(self.q_side_splits)])
+-        k = nn.functional.linear(x_k, weight[q_side:k_end])
+-        v = nn.functional.linear(x_v, weight[k_end : k_end + kv_size])
++        projected = functional_linear(x_q, weight[: sum(self.q_side_splits)])
++        k = functional_linear(x_k, weight[q_side:k_end])
++        v = functional_linear(x_v, weight[k_end : k_end + kv_size])
+         return [*projected.split(self.q_side_splits, dim=-1)[:4], k, v]
+ 
+     def _split_kv_cache(
+@@ -373,7 +375,7 @@
+             output,
+             pass_idx,
+         )
+-        return nn.functional.linear(output, self.wo_ud.weight)
++        return functional_linear(output, self.wo_ud.weight)
+ 
+     @eager_break_during_capture
+     def _attention(

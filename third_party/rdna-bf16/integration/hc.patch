@@ -1,0 +1,20 @@
+--- a/vllm/models/qwen4_exp/amd/hyperconnection.py
++++ b/vllm/models/qwen4_exp/amd/hyperconnection.py
+@@ -267,6 +267,14 @@
+         ):
+-            block_input = hc_silu_up_mix(xn, lowrank, up.weight)
++            native_mix = True
+         else:
+-            gate = up(hc_silu(lowrank, self.hc_count))
+-            block_input = hc_gate_mix(xn, gate, self.hc_count)
++            native_mix = False
++        from integration.hc import project
++
++        block_input = project(xn, lowrank, up, self.hc_count, native_mix)
++        if block_input is None:
++            if native_mix:
++                block_input = hc_silu_up_mix(xn, lowrank, up.weight)
++            else:
++                gate = up(hc_silu(lowrank, self.hc_count))
++                block_input = hc_gate_mix(xn, gate, self.hc_count)
+ 
