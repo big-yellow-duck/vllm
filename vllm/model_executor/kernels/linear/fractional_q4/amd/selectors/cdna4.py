@@ -8,8 +8,6 @@ from ..types import Layout
 
 def weight_layout(n: int, k: int, bits: int) -> Layout:
     # The register kernel divides K into whole groups across waves.
-    if n * (k // 2) >= 2**31:
-        return Layout.CHECKPOINT
     if bits == 8 and n % 32 == 0 and k in (2048, 4096, 6656, 9984, 19968):
         return Layout.CDNA4_W4A8
     if bits == 16 and n % 16 == 0 and k in (2048, 4096, 6656, 9984, 19968, 33280):
@@ -24,8 +22,8 @@ _DRAFT_SPLITS = {
     4096: ((2, 16), (48, 8), (384, 4), (768, 2)),
     6656: ((24, 13), (192, 2)),
     9984: ((128, 13), (512, 3)),
-    19968: ((32, 26), (192, 13), (256, 6), (768, 3), (1536, 2)),
-    33280: ((32, 26), (384, 13), (512, 10), (768, 5), (1536, 2)),
+    19968: ((32, 26), (128, 13), (320, 6), (512, 3), (576, 2), (768, 3), (1536, 2)),
+    33280: ((32, 26), (256, 13), (320, 5), (512, 10), (576, 2), (768, 5), (1536, 2)),
 }
 
 
@@ -41,13 +39,15 @@ def _draft_splits(m: int, n: int, k: int) -> int:
     return 1
 
 
-def _drafter(m: int, n: int, k: int) -> W4A16Config:
+def _drafter(m: int, n: int, k: int, num_cu: int) -> W4A16Config:
     # Keep both operands in registers for short batches. Larger tiles
     # amortize the weight expansion by sharing it across waves in LDS.
-    waves_m, tn = 2, 4
+    splits = _draft_splits(m, n, k)
+    waves_m, waves_n, tn = 2, 2, 4
     narrow = k <= 4096 or (k == 6656 and n <= 8192)
+    large = k in (19968, 33280) or (k == 6656 and n >= 32768)
     if m <= 32:
-        waves_m = 1
+        waves_m = waves_n = 1
         tm = 1 if m <= 16 else 2
         if m <= 2:
             tn = 1
@@ -63,10 +63,24 @@ def _drafter(m: int, n: int, k: int) -> W4A16Config:
         tm = 4
         if k in (6656, 33280):
             tn = 6
-    elif (k == 6656 and m <= 192) or (k == 33280 and 512 < m <= 768):
-        # A 192x192 block shares a single expansion across six M waves.
-        # The shorter wave tile keeps this within the register budget.
+    elif (
+        (m <= 192 and k in (6656, 19968, 33280))
+        or (large and 320 < m <= 384)
+        or (512 < m <= 576 and (large or k == 4096))
+        or (k == 33280 and 640 < m <= 768)
+    ):
+        # Six M waves share a single expansion in the 192x192 tile.
         waves_m, tm, tn = 6, 2, 6
+    elif large and (256 < m <= 320 or 576 < m <= 640):
+        # Five N waves give 250 independent column tiles at N=39936.
+        waves_n, tm, tn = 5, 10, 2
+    elif large and m > 640:
+        waves_m = tm = 4
+        # Double the column tile only if the final round of 256x256
+        # blocks would use more than half the compute units.
+        blocks = -(-m // 256) * -(-n // 256) * splits
+        if n > 128 and (blocks - 1) % num_cu >= num_cu // 2:
+            waves_n = 4
     elif m <= 192 or (k <= 4096 and 256 < m <= 384):
         tm = 6
     else:
@@ -84,8 +98,9 @@ def _drafter(m: int, n: int, k: int) -> W4A16Config:
     return W4A16Config(
         tiles_m=tm,
         tiles_n=tn,
-        split_k=_draft_splits(m, n, k),
+        split_k=splits,
         waves_m=waves_m,
+        waves_n=waves_n,
         stream_weights=(m <= 96 and (n >= 16384 or k >= 9984))
         or (k <= 4096 and 16 < m <= 32),
     )
@@ -151,18 +166,22 @@ def _staged(m: int, n: int, k: int) -> StagedConfig:
                 bn = 256
             elif m <= 288 or 576 < m <= 640:
                 bm = 96
+            elif 448 < m <= 512:
+                # Three 160-row blocks or four 128-row blocks avoid
+                # a short last round of work on the 256 CUs.
+                bm, splits = (160, 3) if m <= 480 else (128, 2)
             elif m > 640:
                 group = 5
         elif m > 3072:
             bm, bn = 96, 256
         elif m > 2304:
             bn = 256
-        elif m > 1792:
+        elif m > 2176:
             bm = 96
     elif k == 9984 and m <= 384:
         splits = 3
     elif k == 6656:
-        if m >= 6144 or (m >= 4096 and n > 4608):
+        if m >= 6144 or (m >= 2560 and n > 4608):
             bm, bn = 96, 256
         elif n <= 8704:
             if m <= (512 if n <= 4608 else 448):
@@ -171,7 +190,7 @@ def _staged(m: int, n: int, k: int) -> StagedConfig:
                     bm = 96
                 elif n > 4608 and m > 320:
                     bn = 256
-            elif 896 < m <= 1152 or (n > 4608 and 1792 < m <= 3072):
+            elif 896 < m <= 1152 or (n > 4608 and m > 1792):
                 bm = 96
         elif m <= (64 if n >= 32768 else 192):
             splits = 2
@@ -197,9 +216,9 @@ def _staged(m: int, n: int, k: int) -> StagedConfig:
     )
 
 
-def select_schedule(m: int, n: int, k: int, bits: int) -> Cdna4Config:
+def select_schedule(m: int, n: int, k: int, bits: int, *, num_cu: int) -> Cdna4Config:
     if bits == 16:
-        return _drafter(m, n, k)
+        return _drafter(m, n, k, num_cu)
     config = _decode(m, n, k)
     if config is not None:
         return config

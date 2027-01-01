@@ -6,12 +6,14 @@ from typing import Any
 
 import torch
 
+from vllm import envs
 from vllm.model_executor.layers.linear import LinearBase, UnquantizedLinearMethod
 from vllm.model_executor.layers.quantization.base_config import QuantizeMethodBase
 from vllm.model_executor.layers.quantization.fractional_q4 import (
     FractionalQ4Config,
     FractionalQ4W4A8LinearMethod,
 )
+from vllm.model_executor.utils import replace_parameter
 from vllm.utils.torch_utils import direct_register_custom_op, eager_bypass_custom_op
 
 from .amd import dispatch
@@ -59,17 +61,37 @@ class RocmFractionalQ4Config(FractionalQ4Config):
             return UnquantizedLinearMethod()
         method = super().get_quant_method(layer, prefix)
         if isinstance(method, FractionalQ4W4A8LinearMethod):
-            return RocmFractionalQ4LinearMethod(self)
+            bits = self.activation_bits
+            online = self.online_quantization_config
+            if online is not None:
+                spec = online.get_activation_override(type(layer), prefix)
+                if spec is not None and spec.weight is None:
+                    if spec.activation is not None:
+                        raise ValueError(
+                            "ROCm fractional_q4 only supports activation=null "
+                            "as an activation override"
+                        )
+                    bits = 16
+            return RocmFractionalQ4LinearMethod(self, bits)
         return method
 
 
 class RocmFractionalQ4LinearMethod(FractionalQ4W4A8LinearMethod):
     """Reuse shared weight registration. Bind the backend once per load."""
 
-    def __init__(self, config: RocmFractionalQ4Config):
+    def __init__(self, config: RocmFractionalQ4Config, bits: int):
         super().__init__(config)
-        self.bits = config.activation_bits
+        self.bits = bits
         self.operation = config.operation
+
+    def create_weights(self, layer: torch.nn.Module, *args, **kwargs) -> None:
+        super().create_weights(layer, *args, **kwargs)
+        # Give the loaders disjoint, contiguous destinations before offload
+        # or checkpoint layout recording. CDNA reads the two halves as one
+        # interleaved buffer after packing. Reload writes both halves anew.
+        scale = layer.weight_scale
+        factors = scale.new_empty((2, *scale.shape))
+        scale.data, layer.weight_offset.data = factors.unbind(0)
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
         from vllm.model_executor.layers.linear import RowParallelLinear
@@ -85,7 +107,8 @@ class RocmFractionalQ4LinearMethod(FractionalQ4W4A8LinearMethod):
         n, half_k = weights[0].shape
         arch = ""
         num_cu = 0
-        if weights[0].is_cuda:
+        # The tuned kernels change their reduction order with the batch size.
+        if weights[0].is_cuda and not envs.VLLM_BATCH_INVARIANT:
             props = torch.cuda.get_device_properties(weights[0].device)
             arch = dispatch.resolve_arch(props.gcnArchName)
             num_cu = props.multi_processor_count
@@ -101,8 +124,10 @@ class RocmFractionalQ4LinearMethod(FractionalQ4W4A8LinearMethod):
         if layout is Layout.CHECKPOINT:
             return
         packed = dispatch.prepare(layout, *weights)
-        for param, tensor in zip(weights, packed, strict=True):
-            param.data = tensor
+        # Preserve the checkpoint parameters and addresses captured by graphs.
+        names = ("weight_packed", "weight_scale", "weight_offset")
+        for name, tensor in zip(names, packed, strict=True):
+            replace_parameter(layer, name, tensor)
 
     def apply(
         self,

@@ -43,9 +43,8 @@ def _unpack(word, scale, bias):
 @cache
 def _build(k: int, cfg: W4A16Config):
     tm, tn, splits = cfg.tiles_m, cfg.tiles_n, cfg.split_k
-    mw = cfg.waves_m
+    mw, nw = cfg.waves_m, cfg.waves_n
     staged = mw > 1
-    nw = 2 if staged else 1
     waves = mw * nw
     bm, bn = tm * mw, tn * nw
     cache_modifier = 2 if cfg.stream_weights else 0
@@ -57,7 +56,7 @@ def _build(k: int, cfg: W4A16Config):
     num_acc = (tm // span) * (tn // span)
     # Deeper staging hides the cost of sharing weights across eight
     # waves. A 256x128 block uses one panel to keep more blocks resident.
-    panels = 2 if staged and (tm in (2, 6) or tn == 6) else 1
+    panels = 2 if staged and (tm in (2, 6) or tn != 4) else 1
     buffers = 2 * panels
     groups = k // GROUP
     count = groups // splits
@@ -319,7 +318,7 @@ def _build(k: int, cfg: W4A16Config):
 def w4a16_mfma(x, qw, ws, config):
     m, k = x.shape
     n = qw.shape[0]
-    width = 32 if config.waves_m > 1 else 16
+    width = 16 * config.waves_n
     if config.split_k > 1:
         y = x.new_empty((config.split_k, m, n), dtype=torch.float32)
     else:

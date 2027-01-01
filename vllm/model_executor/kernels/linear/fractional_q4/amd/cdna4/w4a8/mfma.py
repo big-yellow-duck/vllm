@@ -24,7 +24,7 @@ def _build(k: int, c: MfmaConfig):
     ns = c.tiles_n
     groups = k // GROUP
     chunk = c.groups_per_wave
-    weight_ahead, activation_ahead = 5, 4
+    weight_ahead, activation_ahead = (4, 5) if c.rows == 32 and ns == 1 else (5, 4)
     waves = groups // chunk
     threads = waves * 64
     steps = GROUP // 32

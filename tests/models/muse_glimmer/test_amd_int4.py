@@ -6,14 +6,23 @@ import pytest
 import torch
 from transformers import PreTrainedConfig
 
+from tests.config_utils import create_test_model_config
 from tests.kernels.quantization.fractional_q4.utils import requires_packed
 from vllm.platforms import current_platform
 
 if not current_platform.is_rocm() or not torch.cuda.is_available():
     pytest.skip("requires ROCm", allow_module_level=True)
 
+from vllm.config.quantization import QuantizationConfigArgs, QuantSpec
+from vllm.model_executor.kernels.linear.fractional_q4.amd.types import Layout
 from vllm.model_executor.layers.linear import QKVParallelLinear, ReplicatedLinear
 from vllm.model_executor.layers.quantization import get_quantization_config
+from vllm.model_executor.layers.quantization.online.base import OnlineQuantizationConfig
+from vllm.model_executor.model_loader.reload.direct import (
+    begin_direct_reload,
+    finish_direct_reload,
+    record_checkpoint_layout,
+)
 
 
 def _config(**kwargs):
@@ -151,26 +160,51 @@ def test_fractional_q4_draft_conv_stays_unquantized(dist_init):
 @requires_packed
 @pytest.mark.parametrize("bits", [8, 16])
 def test_fractional_q4_graph_reload(bits):
-    """Exercise packed parameters twice and change inputs after capture."""
+    """The same captured graph must see new codes, scales and offsets."""
+    config = _config()
+    if bits == 16:
+        # Explicit null preserves BF16 activations even on a target layer.
+        config.online_quantization_config = OnlineQuantizationConfig(
+            QuantizationConfigArgs(linear=QuantSpec(activation=None))
+        )
     with torch.device("cuda"):
-        layer = _linear(_config(activation_bits=bits), 4096, 6656)
+        layer = _linear(config, 4096, 6656)
         x = torch.zeros((1, 4096), dtype=torch.bfloat16)
-        layer.bias.zero_()
+    model_config = create_test_model_config(dtype=x.dtype)
+    record_checkpoint_layout(layer)
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(stream):
-        for code in (1, 3):
-            layer.weight_packed.fill_(code * 17)
-            layer.weight_scale.fill_(0.5)
-            layer.weight_offset.fill_(-0.5)
-            layer.quant_method.process_weights_after_loading(layer)
-            x.zero_()
-            layer(x)
-            graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph, stream=stream):
-                out = layer(x)
-            x[0, 0] = 127
-            graph.replay()
-            expected = torch.full_like(out, 127 * 0.5 * (code - 0.5))
-            torch.testing.assert_close(out, expected, rtol=0, atol=0)
+        layer.bias.zero_()
+        layer.weight_packed.fill_(0xA2)
+        layer.weight_scale.fill_(0.5)
+        layer.weight_offset.fill_(-2)
+        layer.quant_method.process_weights_after_loading(layer)
+        assert layer.quant_method.binding.layout is not Layout.CHECKPOINT
+        layer(x)
+        addresses = [p.data_ptr() for p in layer.parameters()]
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            out = layer(x)
+        # The peak has zero weight. Only W4A16 preserves the fraction.
+        x[0, 0] = 127
+        x[0, 1] = 0.375
+        x[0, -1] = -3
+        total = -3 if bits == 8 else -2.625
+        graph.replay()
+        torch.testing.assert_close(
+            out, torch.full_like(out, total * (10 - 2) * 0.5), rtol=0, atol=0
+        )
+
+        begin_direct_reload(layer)
+        layer.bias.zero_()
+        layer.weight_packed.fill_(0xD3)
+        layer.weight_scale.fill_(0.25)
+        layer.weight_offset.fill_(-3)
+        finish_direct_reload(layer, model_config, x.device)
+        assert addresses == [p.data_ptr() for p in layer.parameters()]
+        graph.replay()
+        torch.testing.assert_close(
+            out, torch.full_like(out, total * (13 - 3) * 0.25), rtol=0, atol=0
+        )
     torch.cuda.current_stream().wait_stream(stream)

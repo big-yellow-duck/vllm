@@ -423,7 +423,7 @@ def w4a8_staged(qx, xs, sx, qw, ws, config):
         y = qx.new_empty((config.split_k, m, n), dtype=torch.float32)
     else:
         y = qx.new_empty((m, n), dtype=torch.bfloat16)
-    waves = 2 if config.bn == 256 else 4 if config.bm == 64 else 3
+    waves = 2 if config.bn == 256 or config.bm >= 128 else 4 if config.bm == 64 else 3
     ops.run(
         _build(
             k,

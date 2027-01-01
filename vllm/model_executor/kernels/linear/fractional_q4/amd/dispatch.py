@@ -19,7 +19,14 @@ def resolve_arch(arch: str) -> str:
         return ""
     try:
         import flydsl.compiler as flyc
-    except (ImportError, OSError):
+        from flydsl.compiler.backends import current_target
+
+        target = current_target()
+    except (ImportError, OSError, RuntimeError):
+        return ""
+    # On heterogeneous hosts the compiler target can differ from the
+    # weight device. Check before converting the checkpoint layout.
+    if target.backend != "rocm" or target.arch.partition(":")[0] != arch:
         return ""
     return arch if hasattr(flyc, "from_torch_tensor") else ""
 
@@ -53,13 +60,37 @@ def linear(
             return reference.w4a16(x, qw, ws, off)
         return reference.w4a8(*reference.act_quant(x, peak=peak), qw, ws, off)
     m, k = x.shape
+    # Bound 32-bit buffer offsets and grid.y on every architecture. Re-select
+    # the schedule for the final chunk, which may have a different row count.
+    n = qw.shape[0]
+    limit = min(65535, (2**31 - 1) // max(2 * k, 4 * n))
+    if m > limit:
+        out = x.new_empty((m, n))
+        for start in range(0, m, limit):
+            rows = slice(start, start + limit)
+            out[rows].copy_(
+                linear(
+                    x[rows],
+                    qw,
+                    ws,
+                    off,
+                    arch,
+                    bits,
+                    peak[rows] if peak is not None else None,
+                    num_cu,
+                    tp_size,
+                    operation,
+                    layout_name,
+                )
+            )
+        return out
     # BF16 slices may be contiguous but start at an unaligned storage offset.
     if x.storage_offset() % 8:
         x = x.clone(memory_format=torch.contiguous_format)
     schedule = select_schedule(
         arch,
         m,
-        qw.shape[0],
+        n,
         k,
         bits,
         num_cu=num_cu,

@@ -16,7 +16,7 @@ def same_arch_devices():
     if torch.accelerator.device_count() < 2:
         pytest.skip("requires two AMD devices")
     other = torch.cuda.get_device_properties(1)
-    if dispatch.resolve_arch(other.gcnArchName) != ARCH:
+    if other.gcnArchName.partition(":")[0] != ARCH:
         pytest.skip("requires two GPUs of the same supported architecture")
 
 
@@ -48,11 +48,13 @@ def _worker(rank, init_method):
                         quant_config=config,
                         return_bias=False,
                     )
-                    x = torch.zeros((3, k), dtype=torch.bfloat16)
+                    x = torch.zeros((4, k), dtype=torch.bfloat16)
                     # Cross-rank peak of 127 rounds the other rank's 0.375 to zero.
                     x[rank, 0] = 127
                     x[1 - rank, -1] = 0.375
                     x[rank, -1] = -3
+                    # A smaller peak on the third token rounds 0.375 up to 0.5.
+                    x[2, 0 if rank == 0 else -1] = 63.5 if rank == 0 else 0.375
                     layer.weight_packed.fill_(0xA2)
                     layer.weight_scale.fill_(0.5)
                     layer.weight_offset.fill_(-1.5)
@@ -60,6 +62,7 @@ def _worker(rank, init_method):
                 actual = layer(x)
                 expected = torch.zeros_like(actual)
                 expected[:2] = (127 * 0.5 - 3 * 8.5) * 0.5
+                expected[2] = (63.5 * 0.5 + 0.5 * 8.5) * 0.5
                 torch.testing.assert_close(actual, expected, rtol=0, atol=0)
         finally:
             cleanup_dist_env_and_memory()

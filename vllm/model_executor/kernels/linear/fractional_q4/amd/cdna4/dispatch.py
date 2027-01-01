@@ -7,7 +7,18 @@ import torch
 from .types import Cdna4Config, MfmaConfig, W4A16Config
 
 
-def _project(config: Cdna4Config, x, qw, factors, peak):
+def run(config: Cdna4Config, x, weights, peak):
+    qw, first, second = weights
+    # Offloading or copying parameters individually can separate the two
+    # halves of the interleaved FP16 factors. Rejoin only in that case.
+    factors = first
+    if (
+        not first.is_contiguous()
+        or not second.is_contiguous()
+        or second.data_ptr() != first.data_ptr() + first.nbytes
+    ):
+        factors = torch.cat((first, second))
+
     if isinstance(config, W4A16Config):
         from .w4a16.mfma import w4a16_mfma
 
@@ -21,35 +32,3 @@ def _project(config: Cdna4Config, x, qw, factors, peak):
     from .w4a8.staged import w4a8_staged
 
     return w4a8_staged(*act_quant(x, peak, config.quant_rows), qw, factors, config)
-
-
-def run(config: Cdna4Config, x, weights, peak):
-    qw, ws, off = weights
-    # Packing makes adjacent FP16 views. Offloading or independently copying
-    # the parameters can break that pairing while preserving their values.
-    if (
-        ws.stride() != (ws.size(1) * 2, 2)
-        or ws.storage_offset() % 2
-        or off.stride() != ws.stride()
-        or off.data_ptr() != ws.data_ptr() + ws.element_size()
-    ):
-        ws = torch.stack((ws, off), dim=-1)
-
-    # Raw buffers have 32-bit byte offsets. Tile unusually long sequences
-    # before forming the input and partial-result descriptors.
-    m, k = x.shape
-    limit = min(65535, (2**31 - 1) // max(2 * k, 4 * qw.shape[0]))
-    if m <= limit:
-        return _project(config, x, qw, ws, peak)
-    return torch.cat(
-        [
-            _project(
-                config,
-                x[i : i + limit],
-                qw,
-                ws,
-                peak[i : i + limit] if peak is not None else None,
-            )
-            for i in range(0, m, limit)
-        ]
-    )

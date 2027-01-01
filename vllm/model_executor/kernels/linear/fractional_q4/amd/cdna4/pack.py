@@ -87,7 +87,7 @@ def _build(groups, width):
 def pack(qw, ws, off, *, w4a16):
     n, groups = ws.shape
     codes = torch.empty(qw.shape, device=qw.device, dtype=qw.dtype)
-    meta = ws.new_empty((n, groups, 2))
+    meta = ws.new_empty((2, n, groups))
     inputs = tuple(t.contiguous() for t in (qw, ws, off))
     ops.run(
         _build(groups, 16 if w4a16 else 32),
@@ -97,5 +97,6 @@ def pack(qw, ws, off, *, w4a16):
         meta.data_ptr(),
         n,
     )
-    # Preserve both parameter shapes for a subsequent checkpoint reload.
-    return codes, *meta.unbind(-1)
+    # The kernel writes interleaved FP16 pairs. Return consecutive halves of
+    # that byte stream so each checkpoint parameter still has its own range.
+    return codes, *meta.unbind(0)

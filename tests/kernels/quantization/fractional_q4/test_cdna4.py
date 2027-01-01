@@ -45,6 +45,8 @@ def _linear(x, weights, bits, peak=None):
         (259, 26),
         (271, 78),
         (385, 26),
+        (465, 78),
+        (493, 78),
         (641, 8),
         (1023, 26),
     ],
@@ -114,22 +116,26 @@ def test_shared_peak(m):
         x[:, 0] = 0.375
         x[:, -1] = 1.5
         peak = torch.full((m, 1), 127.0)
+        peak[1::2] = 63.5
         packed = torch.full((n, k // 2), 0xA2, dtype=torch.uint8)
         scale = torch.full((n, k // 256), 0.5, dtype=torch.float16)
+        scale[:32] = 0.25
         offset = torch.full_like(scale, -1.5)
     weights = dispatch.prepare(Layout.CDNA4_W4A8, packed, scale, offset)
     # Copying the parameters independently must preserve both FP16 factors.
     if m == 3:
-        weights = tuple(t.contiguous() for t in weights)
+        weights = tuple(t.clone() for t in weights)
     else:
-        # Adjacent pairs can also have padding between rows.
-        qw, ws, off = weights
-        pair = ws.new_zeros((n, ws.shape[1] + 1, 2))[:, :-1]
-        pair[..., 0] = ws
-        pair[..., 1] = off
-        weights = (qw, *pair.unbind(-1))
+        # Independent views may also have padding between rows.
+        qw, first, second = weights
+        pair = first.new_zeros((2, n, first.size(1) + 1))[:, :, :-1]
+        pair[0].copy_(first)
+        pair[1].copy_(second)
+        weights = (qw, *pair.unbind(0))
     actual = _linear(x, weights, 8, peak)
     expected = torch.full_like(actual, 2 * (10 - 1.5) * 0.5)
+    expected[1::2] = (0.5 * (2 - 1.5) + 1.5 * (10 - 1.5)) * 0.5
+    expected[:, :32] *= 0.5
     torch.testing.assert_close(actual, expected, atol=0, rtol=0)
 
 
@@ -141,6 +147,7 @@ def test_shared_peak(m):
         (173, 144, 33280),
         (225, 208, 19968),
         (513, 16400, 2048),
+        (673, 3600, 19968),
     ],
 )
 def test_w4a16_last_column_tile(m, n, k):
@@ -148,10 +155,31 @@ def test_w4a16_last_column_tile(m, n, k):
     with torch.device("cuda"):
         x = torch.zeros((m, k), dtype=torch.bfloat16)
         x[:, -1] = 0.375
-        packed = torch.full((n, k), 0xA2, dtype=torch.uint8)[:, ::2]
-        scale = torch.full((n, k // 128), 0.5, dtype=torch.float16)[:, ::2]
-        offset = torch.full_like(scale, -1.75)
+        packed = torch.zeros((n, k), dtype=torch.uint8)[:, ::2]
+        scale = torch.zeros((n, k // 128), dtype=torch.float16)[:, ::2]
+        offset = torch.zeros((n, k // 128), dtype=torch.float16)[:, ::2]
+        packed.fill_(0xA2)
+        scale.fill_(0.5)
+        offset.fill_(-1.75)
     weights = dispatch.prepare(Layout.CDNA4_W4A16, packed, scale, offset)
     actual = _linear(x, weights, 16)
     expected = torch.full_like(actual, 0.375 * (10 - 1.75) * 0.5)
     torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("m", [1, 65])
+def test_w4a16_weight_rounding(m):
+    """BF16 weight rounding precedes the dot for both register and LDS paths."""
+    n, k = 32, 4096
+    with torch.device("cuda"):
+        x = torch.zeros((m, k), dtype=torch.bfloat16)
+        x[:, 0] = 11
+        x[:, 1] = -13
+        packed = torch.full((n, k // 2), 0x78, dtype=torch.uint8)
+        scale = torch.full((n, k // 256), 0.1, dtype=torch.float16)
+        offset = torch.full_like(scale, -1.5)
+    weights = dispatch.prepare(Layout.CDNA4_W4A16, packed, scale, offset)
+    # Applying a common scale after the dot gives zero. Rounding each
+    # dequantized weight first gives 11 * 0.6484375 - 13 * 0.55078125.
+    expected = x.new_full((m, n), -0.02734375)
+    torch.testing.assert_close(_linear(x, weights, 16), expected, rtol=0, atol=0)

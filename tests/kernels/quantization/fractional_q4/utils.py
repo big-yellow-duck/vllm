@@ -2,25 +2,28 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Device guards and independent fractional INT4 projection references."""
 
+from importlib.util import find_spec
+
 import pytest
 import torch
 
-from vllm.model_executor.kernels.linear.fractional_q4.amd.dispatch import (
-    prepare,
-    resolve_arch,
-)
+from vllm.model_executor.kernels.linear.fractional_q4.amd.dispatch import prepare
 from vllm.platforms import current_platform
 
-# Importing rocm probes the device. Only supported chips with FlyDSL should
-# run the packed tests, since other devices fall back to the checkpoint path.
+# Keep test eligibility independent of the selector and compiler API checks.
+# Importing the ROCm platform module probes the device.
 ARCH = ""
 IS_CDNA4 = IS_RDNA3 = IS_RDNA4 = False
-if current_platform.is_rocm() and torch.cuda.is_available():
+if (
+    current_platform.is_rocm()
+    and torch.cuda.is_available()
+    and find_spec("flydsl") is not None
+):
+    from vllm.platforms.rocm import get_cdna_version, on_rdna4
     from vllm.platforms.rocm import on_gfx11 as on_rdna3
-    from vllm.platforms.rocm import on_gfx950, on_rdna4
 
-    ARCH = resolve_arch(torch.cuda.get_device_properties(0).gcnArchName)
-    IS_CDNA4 = on_gfx950() and ARCH == "gfx950"
+    ARCH = torch.cuda.get_device_properties(0).gcnArchName.partition(":")[0]
+    IS_CDNA4 = get_cdna_version() == 4 and ARCH == "gfx950"
     IS_RDNA3 = on_rdna3() and ARCH in ("gfx1100", "gfx1151")
     IS_RDNA4 = on_rdna4() and ARCH == "gfx1201"
 
@@ -66,7 +69,9 @@ def check_projection(actual, expected, *, bits):
     if bits == 8:
         torch.testing.assert_close(actual.cpu(), expected.bfloat16(), atol=0, rtol=0)
     else:
-        # BF16 rounding can move a midpoint to either adjacent value.
+        # A BF16 midpoint can round either way. On gfx11, cancellation
+        # after the centered WMMA dot left 2**-17 at an exact zero.
+        atol = 2**-17 if IS_RDNA3 else 0
         torch.testing.assert_close(
-            actual.cpu().float(), expected.float(), atol=1e-4, rtol=2**-8
+            actual.cpu().float(), expected.float(), atol=atol, rtol=2**-8
         )

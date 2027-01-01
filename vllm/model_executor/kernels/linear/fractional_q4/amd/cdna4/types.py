@@ -28,12 +28,13 @@ class StagedConfig:
 
 @dataclass(frozen=True, kw_only=True)
 class W4A16Config:
-    """Wave tile in units of 16 rows/columns and the number of waves along M."""
+    """Wave tile in units of 16 rows/columns and the workgroup wave grid."""
 
     tiles_n: int = 1
     tiles_m: int = 1
     split_k: int
     waves_m: int = 1
+    waves_n: int = 1
     stream_weights: bool = False
 
 
