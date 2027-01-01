@@ -13,7 +13,8 @@ from vllm.model_executor.layers.quantization.fractional_q4 import (
     FractionalQ4Config,
     FractionalQ4W4A8LinearMethod,
 )
-from vllm.model_executor.utils import replace_parameter
+from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead
+from vllm.model_executor.utils import replace_parameter, storage_view
 from vllm.utils.torch_utils import direct_register_custom_op, eager_bypass_custom_op
 
 from .amd import dispatch
@@ -57,21 +58,21 @@ class RocmFractionalQ4Config(FractionalQ4Config):
     def get_quant_method(
         self, layer: torch.nn.Module, prefix: str
     ) -> QuantizeMethodBase | None:
+        bits = self.activation_bits
+        online = self.online_quantization_config
+        if online is not None and isinstance(layer, (LinearBase, ParallelLMHead)):
+            spec = online.get_activation_override(type(layer), prefix)
+            if spec is not None and spec.weight is None:
+                if spec.activation is not None:
+                    raise ValueError(
+                        "ROCm fractional_q4 only supports activation=null "
+                        "as an activation override"
+                    )
+                bits = 16
         if isinstance(layer, LinearBase) and prefix.endswith("_conv.kernel_projection"):
             return UnquantizedLinearMethod()
         method = super().get_quant_method(layer, prefix)
         if isinstance(method, FractionalQ4W4A8LinearMethod):
-            bits = self.activation_bits
-            online = self.online_quantization_config
-            if online is not None:
-                spec = online.get_activation_override(type(layer), prefix)
-                if spec is not None and spec.weight is None:
-                    if spec.activation is not None:
-                        raise ValueError(
-                            "ROCm fractional_q4 only supports activation=null "
-                            "as an activation override"
-                        )
-                    bits = 16
             return RocmFractionalQ4LinearMethod(self, bits)
         return method
 
@@ -86,12 +87,20 @@ class RocmFractionalQ4LinearMethod(FractionalQ4W4A8LinearMethod):
 
     def create_weights(self, layer: torch.nn.Module, *args, **kwargs) -> None:
         super().create_weights(layer, *args, **kwargs)
-        # Give the loaders disjoint, contiguous destinations before offload
-        # or checkpoint layout recording. CDNA reads the two halves as one
-        # interleaved buffer after packing. Reload writes both halves anew.
+        # CDNA reads adjacent factor halves as one interleaved buffer. The
+        # reload planner identifies destinations by storage, so slice the
+        # storage itself rather than making two views of the same storage.
         scale = layer.weight_scale
-        factors = scale.new_empty((2, *scale.shape))
-        scale.data, layer.weight_offset.data = factors.unbind(0)
+        size = scale.nbytes
+        factors = scale.new_empty(2 * scale.numel()).untyped_storage()
+        for param, start in ((scale, 0), (layer.weight_offset, size)):
+            param.data = storage_view(
+                factors[start : start + size],
+                0,
+                param.shape,
+                param.stride(),
+                param.dtype,
+            )
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
         from vllm.model_executor.layers.linear import RowParallelLinear

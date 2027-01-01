@@ -14,15 +14,19 @@ if not current_platform.is_rocm() or not torch.cuda.is_available():
     pytest.skip("requires ROCm", allow_module_level=True)
 
 from vllm.config.quantization import QuantizationConfigArgs, QuantSpec
+from vllm.distributed.weight_transfer.base import ParamMeta
 from vllm.model_executor.kernels.linear.fractional_q4.amd.types import Layout
 from vllm.model_executor.layers.linear import QKVParallelLinear, ReplicatedLinear
 from vllm.model_executor.layers.quantization import get_quantization_config
 from vllm.model_executor.layers.quantization.online.base import OnlineQuantizationConfig
+from vllm.model_executor.model_loader.reload import load_planned, plan_loads
 from vllm.model_executor.model_loader.reload.direct import (
     begin_direct_reload,
     finish_direct_reload,
     record_checkpoint_layout,
+    track_loaded_params,
 )
+from vllm.model_executor.models.utils import AutoWeightsLoader
 
 
 def _config(**kwargs):
@@ -83,7 +87,9 @@ def test_fractional_q4_linear(bits, draft, expected, k):
             w = w.float().bfloat16().double()
         ref = (a @ w.T).bfloat16() + bias
         actual = layer(x.cuda())
-        torch.testing.assert_close(actual.cpu(), ref, rtol=0.008, atol=0.001)
+        # Compare after the BF16 bias add. A dot near a rounding boundary
+        # can differ by one BF16 ULP before cancellation with the bias.
+        torch.testing.assert_close(actual.cpu(), ref, rtol=2**-7, atol=2**-10)
         torch.testing.assert_close(layer(x[0, :0].cuda()).cpu(), ref[0, :0])
 
 
@@ -101,6 +107,7 @@ def test_fractional_q4_kernel_and_fallback(k, m, n):
         layer.weight_offset.fill_(-1.5)
         layer.bias.zero_()
     layer.quant_method.process_weights_after_loading(layer)
+    assert (layer.quant_method.binding.layout is Layout.CHECKPOINT) == (n == 40)
     actual = layer(x)
     # Low nibble of the first byte, high nibble of the last byte.
     expected = (127 * (2 - 1.5) - 3 * (10 - 1.5)) * 0.5
@@ -157,28 +164,58 @@ def test_fractional_q4_draft_conv_stays_unquantized(dist_init):
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "layers.0.down_proj",
+        "vision_encoder.transformer.0.mlp.c_proj",
+        "layers.0.attention_conv.kernel_projection",
+    ],
+)
+def test_unsupported_activation_override(prefix):
+    config = _config()
+    config.online_quantization_config = OnlineQuantizationConfig(
+        QuantizationConfigArgs(targets={prefix: QuantSpec(activation="fp8_per_token")})
+    )
+    with pytest.raises(ValueError, match="only supports activation=null"):
+        ReplicatedLinear(512, 32, quant_config=config, prefix=prefix, disable_tp=True)
+
+
 @requires_packed
 @pytest.mark.parametrize("bits", [8, 16])
 def test_fractional_q4_graph_reload(bits):
-    """The same captured graph must see new codes, scales and offsets."""
+    """Replay the original graph after a tracked, planned direct reload."""
+
+    class Model(torch.nn.Module):
+        def load_weights(self, weights):
+            return AutoWeightsLoader(self).load_weights(weights)
+
     config = _config()
     if bits == 16:
         # Explicit null preserves BF16 activations even on a target layer.
         config.online_quantization_config = OnlineQuantizationConfig(
             QuantizationConfigArgs(linear=QuantSpec(activation=None))
         )
+    model = Model()
     with torch.device("cuda"):
-        layer = _linear(config, 4096, 6656)
+        model.proj = layer = _linear(config, 4096, 6656)
         x = torch.zeros((1, 4096), dtype=torch.bfloat16)
     model_config = create_test_model_config(dtype=x.dtype)
-    record_checkpoint_layout(layer)
+
+    def checkpoint(code, scale, offset):
+        return {
+            "proj.bias": torch.zeros_like(layer.bias),
+            "proj.weight_packed": torch.full_like(layer.weight_packed, code),
+            "proj.weight_scale": torch.full_like(layer.weight_scale, scale),
+            "proj.weight_offset": torch.full_like(layer.weight_offset, offset),
+        }
+
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(stream):
-        layer.bias.zero_()
-        layer.weight_packed.fill_(0xA2)
-        layer.weight_scale.fill_(0.5)
-        layer.weight_offset.fill_(-2)
+        track_loaded_params(model)
+        model.load_weights(checkpoint(0xA2, 0.5, -2).items())
+        record_checkpoint_layout(model)
         layer.quant_method.process_weights_after_loading(layer)
         assert layer.quant_method.binding.layout is not Layout.CHECKPOINT
         layer(x)
@@ -196,12 +233,11 @@ def test_fractional_q4_graph_reload(bits):
             out, torch.full_like(out, total * (10 - 2) * 0.5), rtol=0, atol=0
         )
 
-        begin_direct_reload(layer)
-        layer.bias.zero_()
-        layer.weight_packed.fill_(0xD3)
-        layer.weight_scale.fill_(0.25)
-        layer.weight_offset.fill_(-3)
-        finish_direct_reload(layer, model_config, x.device)
+        begin_direct_reload(model)
+        new = checkpoint(0xD3, 0.25, -3)
+        metadata = [ParamMeta(n, t.dtype, tuple(t.shape)) for n, t in new.items()]
+        load_planned(model, plan_loads(model, metadata), new.items())
+        finish_direct_reload(model, model_config, x.device)
         assert addresses == [p.data_ptr() for p in layer.parameters()]
         graph.replay()
         torch.testing.assert_close(

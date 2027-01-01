@@ -7,8 +7,9 @@ import torch
 from tests.kernels.quantization.fractional_q4.utils import ARCH, requires_packed
 from vllm.model_executor.kernels.linear.fractional_q4.amd import dispatch
 from vllm.model_executor.kernels.linear.fractional_q4.amd.config import weight_layout
+from vllm.model_executor.kernels.linear.fractional_q4.amd.types import Layout
 
-pytestmark = requires_packed
+pytestmark = [requires_packed, pytest.mark.distributed(num_gpus=2)]
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -59,6 +60,7 @@ def _worker(rank, init_method):
                     layer.weight_scale.fill_(0.5)
                     layer.weight_offset.fill_(-1.5)
                 layer.quant_method.process_weights_after_loading(layer)
+                assert layer.quant_method.binding.layout is not Layout.CHECKPOINT
                 actual = layer(x)
                 expected = torch.zeros_like(actual)
                 expected[:2] = (127 * 0.5 - 3 * 8.5) * 0.5
@@ -83,6 +85,7 @@ def test_w4a8_device_switch():
     # again. FlyDSL module handles are valid only on the GPU that loaded them.
     m, n, k = 5, 6656, 4096
     layout = weight_layout(ARCH, n, k, 8)
+    assert layout is not Layout.CHECKPOINT
     for i in (0, 1, 0):
         with torch.accelerator.device_index(i), torch.device("cuda"):
             x = torch.zeros((m, k), dtype=torch.bfloat16)
