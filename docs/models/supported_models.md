@@ -883,7 +883,7 @@ Some models are supported only via the [Transformers modeling backend](#transfor
     to INT8 (W4A8) and the assistant keeps BF16 activations (W4A16).
 
     With FlyDSL installed, vLLM automatically uses it for supported
-    `fractional_q4` linear layers on `gfx1100`, `gfx1151` and `gfx1201`.
+    `fractional_q4` linear layers on `gfx950`, `gfx1100`, `gfx1151` and `gfx1201`.
     If FlyDSL is unavailable or a GPU or layer shape is unsupported, vLLM
     uses the reference implementation.
 

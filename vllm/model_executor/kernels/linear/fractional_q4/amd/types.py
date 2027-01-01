@@ -10,6 +10,8 @@ class Layout(Enum):
     CHECKPOINT = "checkpoint"
     RDNA = "rdna"
     CENTERED = "centered"
+    CDNA4_W4A8 = "cdna4_w4a8"
+    CDNA4_W4A16 = "cdna4_w4a16"
 
 
 class Operation(Enum):

@@ -7,6 +7,7 @@ from functools import lru_cache
 import torch
 
 from .. import reference
+from .cdna4.types import Cdna4Config
 from .config import SELECTORS, select_schedule
 from .types import Layout, Operation
 
@@ -24,6 +25,10 @@ def resolve_arch(arch: str) -> str:
 
 
 def prepare(layout: Layout, qw: torch.Tensor, ws: torch.Tensor, off: torch.Tensor):
+    if layout in (Layout.CDNA4_W4A8, Layout.CDNA4_W4A16):
+        from .cdna4.pack import pack as pack_cdna4
+
+        return pack_cdna4(qw, ws, off, w4a16=layout is Layout.CDNA4_W4A16)
     from .rdna3.pack import pack
 
     return pack(qw, ws, off, centered=layout is Layout.CENTERED)
@@ -66,6 +71,10 @@ def linear(
     )
     weights = qw, ws, off
 
+    if isinstance(schedule.config, Cdna4Config):
+        from .cdna4.dispatch import run as run_cdna4
+
+        return run_cdna4(schedule.config, x, weights, peak)
     if arch in ("gfx1100", "gfx1151"):
         from .rdna3.dispatch import run
 

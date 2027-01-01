@@ -4,16 +4,17 @@
 import pytest
 import torch
 
-from tests.kernels.quantization.fractional_q4.utils import ARCH, requires_rdna
+from tests.kernels.quantization.fractional_q4.utils import ARCH, requires_packed
 from vllm.model_executor.kernels.linear.fractional_q4.amd import dispatch
+from vllm.model_executor.kernels.linear.fractional_q4.amd.config import weight_layout
 
-pytestmark = requires_rdna
+pytestmark = requires_packed
 
 
 @pytest.fixture(scope="module", autouse=True)
 def same_arch_devices():
     if torch.accelerator.device_count() < 2:
-        pytest.skip("requires two RDNA devices")
+        pytest.skip("requires two AMD devices")
     other = torch.cuda.get_device_properties(1)
     if dispatch.resolve_arch(other.gcnArchName) != ARCH:
         pytest.skip("requires two GPUs of the same supported architecture")
@@ -71,7 +72,6 @@ def test_shared_peak_and_final_group(tmp_path):
 def test_w4a8_device_switch():
     """Exercise packing, quantization and GEMM on two same-arch devices."""
     from vllm.model_executor.kernels.linear.fractional_q4.amd.types import (
-        Layout,
         Operation,
     )
 
@@ -79,6 +79,7 @@ def test_w4a8_device_switch():
     # Use the same specialization on both devices, then hit the first cache
     # again. FlyDSL module handles are valid only on the GPU that loaded them.
     m, n, k = 5, 6656, 4096
+    layout = weight_layout(ARCH, n, k, 8)
     for i in (0, 1, 0):
         with torch.accelerator.device_index(i), torch.device("cuda"):
             x = torch.zeros((m, k), dtype=torch.bfloat16)
@@ -88,7 +89,7 @@ def test_w4a8_device_switch():
             scale = (i + 1) * 0.5
             scales = torch.full((n, k // 256), scale, dtype=torch.float16)
             offsets = torch.full_like(scales, -1.5)
-            weights = dispatch.prepare(Layout.RDNA, packed, scales, offsets)
+            weights = dispatch.prepare(layout, packed, scales, offsets)
             actual = dispatch.linear(
                 x,
                 *weights,
@@ -98,7 +99,7 @@ def test_w4a8_device_switch():
                 num_cu=devices[i].multi_processor_count,
                 tp_size=1,
                 operation=Operation.LINEAR.value,
-                layout_name=Layout.RDNA.value,
+                layout_name=layout.value,
             )
             expected = torch.full_like(actual, (127 * 0.5 - 3 * 8.5) * scale)
             torch.testing.assert_close(actual, expected, rtol=0, atol=0)

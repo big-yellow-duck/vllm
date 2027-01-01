@@ -12,7 +12,7 @@ from vllm.model_executor.layers.quantization.fractional_q4 import (
     FractionalQ4Config,
     FractionalQ4W4A8LinearMethod,
 )
-from vllm.utils.torch_utils import direct_register_custom_op
+from vllm.utils.torch_utils import direct_register_custom_op, eager_bypass_custom_op
 
 from .amd import dispatch
 from .amd.config import weight_layout
@@ -124,8 +124,7 @@ class RocmFractionalQ4LinearMethod(FractionalQ4W4A8LinearMethod):
                 .float()
                 .amax(-1, keepdim=True)
             )
-        op = torch.ops.vllm.fractional_q4_linear if flat.is_cuda else dispatch.linear
-        out = op(
+        out = _linear(
             flat,
             layer.weight_packed,
             layer.weight_scale,
@@ -154,3 +153,5 @@ direct_register_custom_op(
     op_func=dispatch.linear,
     fake_impl=_fake_linear,
 )
+
+_linear = eager_bypass_custom_op("fractional_q4_linear", dispatch.linear)

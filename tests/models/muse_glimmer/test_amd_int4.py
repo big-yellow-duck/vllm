@@ -6,7 +6,7 @@ import pytest
 import torch
 from transformers import PreTrainedConfig
 
-from tests.kernels.quantization.fractional_q4.utils import requires_rdna
+from tests.kernels.quantization.fractional_q4.utils import requires_packed
 from vllm.platforms import current_platform
 
 if not current_platform.is_rocm() or not torch.cuda.is_available():
@@ -78,7 +78,7 @@ def test_fractional_q4_linear(bits, draft, expected, k):
         torch.testing.assert_close(layer(x[0, :0].cuda()).cpu(), ref[0, :0])
 
 
-@pytest.mark.parametrize("n", [40, pytest.param(4096, marks=requires_rdna)])
+@pytest.mark.parametrize("n", [40, pytest.param(4096, marks=requires_packed)])
 @pytest.mark.parametrize("k,m", [(4096, 1), (6656, 16), (19968, 128), (6656, 513)])
 def test_fractional_q4_kernel_and_fallback(k, m, n):
     """Exact integer fixture for the packed and reference paths, including tails."""
@@ -148,7 +148,7 @@ def test_fractional_q4_draft_conv_stays_unquantized(dist_init):
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
-@requires_rdna
+@requires_packed
 @pytest.mark.parametrize("bits", [8, 16])
 def test_fractional_q4_graph_reload(bits):
     """Exercise packed parameters twice and change inputs after capture."""

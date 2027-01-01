@@ -14,21 +14,24 @@ from vllm.platforms import current_platform
 # Importing rocm probes the device. Only supported chips with FlyDSL should
 # run the packed tests, since other devices fall back to the checkpoint path.
 ARCH = ""
-IS_RDNA3 = IS_RDNA4 = False
+IS_CDNA4 = IS_RDNA3 = IS_RDNA4 = False
 if current_platform.is_rocm() and torch.cuda.is_available():
     from vllm.platforms.rocm import on_gfx11 as on_rdna3
-    from vllm.platforms.rocm import on_rdna4
+    from vllm.platforms.rocm import on_gfx950, on_rdna4
 
     ARCH = resolve_arch(torch.cuda.get_device_properties(0).gcnArchName)
+    IS_CDNA4 = on_gfx950() and ARCH == "gfx950"
     IS_RDNA3 = on_rdna3() and ARCH in ("gfx1100", "gfx1151")
     IS_RDNA4 = on_rdna4() and ARCH == "gfx1201"
 
+requires_cdna4 = pytest.mark.skipif(not IS_CDNA4, reason="requires gfx950 and FlyDSL")
 requires_rdna3 = pytest.mark.skipif(
     not IS_RDNA3, reason="requires gfx1100 or gfx1151 and FlyDSL"
 )
 requires_rdna4 = pytest.mark.skipif(not IS_RDNA4, reason="requires gfx1201 and FlyDSL")
-requires_rdna = pytest.mark.skipif(
-    not (IS_RDNA3 or IS_RDNA4), reason="requires a supported RDNA GPU and FlyDSL"
+requires_packed = pytest.mark.skipif(
+    not (IS_CDNA4 or IS_RDNA3 or IS_RDNA4),
+    reason="requires a supported AMD GPU and FlyDSL",
 )
 
 
