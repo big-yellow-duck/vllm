@@ -363,17 +363,6 @@
     },
     "order": 1
   },
-  "gfx1151/6/6144/32/2048/2048/2048": {
-    "config": {
-      "cache": 0,
-      "gap": 8,
-      "kernel": "interleaved_waves",
-      "pack": 1,
-      "unroll": 2,
-      "waves": 2
-    },
-    "order": 1
-  },
   "gfx1151/6/6144/32/2048/2112/2112": {
     "config": {
       "cadence": 0,
