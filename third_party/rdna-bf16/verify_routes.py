@@ -156,13 +156,18 @@ def verify():
                     isinstance(up, shared.OrderedPlan)
                     for up, _ in shared_plans.values()
                 )
+                gate4 = sum(
+                    isinstance(up, shared.Gate4Plan) for up, _ in shared_plans.values()
+                )
                 if large:
                     counts["shared_wmma_routes.json"] = large
                 if len(fast) > large:
                     counts["shared_routes.json"] = len(fast) - large
                 if ordered:
                     counts["shared_ordered_routes.json"] = ordered
-                total += len(fast) + ordered
+                if gate4:
+                    counts["shared_gate4_routes.json"] = gate4
+                total += len(fast) + ordered + gate4
             if not counts:
                 raise ValueError(f"No active routes for {arch}")
             print(arch, counts, flush=True)

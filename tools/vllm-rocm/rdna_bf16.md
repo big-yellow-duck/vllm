@@ -1,7 +1,7 @@
 # FlyDSL BF16 linear on AMD RDNA
 
 This fork carries the [worker source](../../third_party/rdna-bf16/README.md)
-from [flydsl-layout-notes at 63c4fb9](https://github.com/big-yellow-duck/flydsl-layout-notes/tree/63c4fb9774307fc13a46fdc67f3e1be17fbd2bda/experiments/rdna-bf16/worker).
+from [flydsl-layout-notes at fb50255](https://github.com/big-yellow-duck/flydsl-layout-notes/tree/fb5025589d5bb1cc8a8f1c63ca814eced6fb4d40/experiments/rdna-bf16/worker).
 It uses the existing worker extension lifecycle to dispatch supported ROCm
 BF16 linear shapes. Other shapes keep the original GEMM. Use a normal
 `vllm serve` invocation for the baseline.
@@ -25,5 +25,12 @@ does not ship the snapshot. For offline inference, put the absolute path to
 This enables generic linear dispatch. The [worker guide](../../third_party/rdna-bf16/integration/README.md)
 also describes optional model patches. GDN, QSA and shared expert patches
 apply to this base; the HC patch expects a separate Qwen4 model overlay.
-No patches are applied by the launcher. New experimental gfx1151 routes
-remain in the independent study until qualified.
+No patches are applied by the launcher.
+
+The gfx1151 throughput tables contain 3,365 graph and 1,698 eager keys,
+including optional operators. Graph and eager dispatch are independent.
+Compact and padded projections use distinct keys. Gate4 shared projections
+require padded weights. The [physical coverage audit](https://github.com/big-yellow-duck/flydsl-layout-notes/blob/fb5025589d5bb1cc8a8f1c63ca814eced6fb4d40/experiments/rdna-bf16/study/check_gfx1151.py)
+checks all 8,736 reference keys against the integrated worker.
+Numerically qualified schedules can change logits and token choices.
+Use stock vLLM for the stock-output baseline.

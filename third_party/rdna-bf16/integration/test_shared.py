@@ -225,6 +225,82 @@ class ExpertTests(TestCase):
         with self.assertRaises(ValueError):
             shared.specs("gfx1100", policy="unknown")
 
+    def test_four_slice_shared_gate(self):
+        import json
+        import tempfile
+        from dataclasses import asdict
+        from pathlib import Path
+
+        from shared_mlp import gate4, wide
+
+        cls = self.bind_activation()
+        shape = (8, 512, 2048, 2112)
+        key = "gfx1151/8/512/2048/2112"
+        spec = {
+            "up": asdict(gate4.Schedule()),
+            "down": asdict(wide.Matrix(waves_k=1, unroll=2)),
+        }
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(shared, "_ROOT", Path(tmp)),
+        ):
+            folder = Path(tmp) / "lab1151/rdna_linear"
+            folder.mkdir(parents=True)
+            (folder / "shared_gate4_routes.json").write_text(json.dumps({key: spec}))
+            self.assertEqual(shared.specs("gfx1151"), {shape: spec})
+            self.assertEqual(shared.specs("gfx1151", policy="off"), {})
+            self.assertEqual(shared.specs("gfx1151", policy="throughput"), {})
+            self.dispatch.graph = shared.plans(shared.specs("gfx1151"))
+            (folder / "shared_routes.json").write_text(json.dumps({key: spec}))
+            with self.assertRaises(ValueError):
+                shared.specs("gfx1151")
+        for arch, m, pitch in (
+            ("gfx1100", 8, 2112),
+            ("gfx1201", 8, 2048),
+            ("gfx1151", 5, 2112),
+            ("gfx1151", 24, 2112),
+        ):
+            with self.assertRaises(ValueError):
+                shared.parse(arch, {f"{arch}/{m}/512/2048/{pitch}": spec})
+        for stage, update in (
+            ("up", {"pair": False}),
+            ("up", {"tree": 1}),
+            ("up", {"scalar_unroll": 3}),
+            ("down", {"rotate": 1}),
+            ("down", {"bm": 32}),
+            ("down", {"waves_k": 2}),
+        ):
+            bad = {**spec, stage: {**spec[stage], **update}}
+            with self.assertRaises(ValueError):
+                shared.plans({shape: bad})
+        with self.assertRaises(ValueError):
+            shared.parse("gfx1151", {key: {**spec, "down": None}})
+        c = cls("native")
+        c.compile()
+        self.assertTrue(shared.activation_enabled(c))
+        up, down = plan = self.dispatch.graph[shape]
+        self.assertIsInstance(up, shared.Gate4Plan)
+        self.assertIsInstance(down, shared.MatrixPlan)
+        self.assertEqual(up.params[0][-1], 1)
+        device = self.x.device
+        with (
+            patch.dict(gate4._COMPILED, {}, clear=True),
+            patch.dict(wide._COMPILED, {}, clear=True),
+        ):
+            self.assertFalse(shared._compiled(device, shape, plan))
+            gate4._COMPILED[device, up.params] = object()
+            self.assertFalse(shared._compiled(device, shape, plan))
+            wide._COMPILED[device, 8, 256, False, down.params] = object()
+            self.assertTrue(shared._compiled(device, shape, plan))
+            x = self.x.new_empty((8, 2048))
+            with (
+                patch.object(gate4, "checked", return_value=("h", "s")) as first,
+                patch.object(wide, "checked", return_value="output") as last,
+            ):
+                self.assertEqual(shared._run(plan, x, self.w, self.g, self.d), "output")
+                first.assert_called_once_with((x, self.w, self.g), up.params)
+                last.assert_called_once_with(False, ("h", self.d, "s"), down.params)
+
     def test_activation_modes(self):
         cls = self.bind_activation()
         for mode in ("hip", "native", "compiled"):

@@ -187,6 +187,8 @@ def _override(dispatch, namespace="vllm", key="CUDA"):
 
 _direct_ops = {}
 _capped_shapes = set()
+# Keep graph choices separate from the eager TP all-gather agreement.
+_head_graphs = {}
 _logits_shapes = set()
 
 
@@ -374,10 +376,13 @@ class RDNAWorker:
                 continue
             self._rdna_libs[name] = lib
             self._rdna_dispatch[name] = dispatch
+            if name in ("logits", "capped") and graph:
+                _head_graphs[name] = dispatch
             if name == "capped":
                 _capped_shapes.update(eager)
             if name == "logits":
                 _logits_shapes.update(eager)
+                _logits_shapes.update(graph)
             if name != "vllm":
                 _direct_ops[name] = getattr(
                     torch.ops.rdna_flydsl_bf16, name + "_linear"
@@ -472,6 +477,7 @@ class RDNAWorker:
         # Releasing the Libraries restores the previous registered kernels.
         for name in getattr(self, "_rdna_libs", {}):
             _direct_ops.pop(name, None)
+            _head_graphs.pop(name, None)
             if name == "capped":
                 _capped_shapes.clear()
             if name == "logits":

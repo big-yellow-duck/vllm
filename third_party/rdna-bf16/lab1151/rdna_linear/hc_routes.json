@@ -1,0 +1,185 @@
+{
+  "gfx1151/16/8192/256/272": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": false,
+    "silu": true,
+    "tile_m": 16,
+    "unroll": 2,
+    "waves_k": 2
+  },
+  "gfx1151/24/8192/256/256": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": false,
+    "silu": true,
+    "tile_m": 32,
+    "unroll": 2,
+    "waves_k": 2
+  },
+  "gfx1151/24/8192/256/272": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": false,
+    "silu": true,
+    "tile_m": 16,
+    "unroll": 2,
+    "waves_k": 2
+  },
+  "gfx1151/3/8192/256/256": {
+    "cache": 0,
+    "chains": 1,
+    "exchange": false,
+    "kernel": "subwave",
+    "lanes": 16,
+    "prefetch": false,
+    "silu": true,
+    "waves": 4
+  },
+  "gfx1151/3/8192/256/272": {
+    "cache": 0,
+    "chains": 1,
+    "cols": 1,
+    "fold": 1,
+    "kernel": "dot",
+    "lanes": 32,
+    "reduction": 2,
+    "schedule": 0,
+    "silu": true,
+    "waves": 4
+  },
+  "gfx1151/32/8192/256/256": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": false,
+    "silu": false,
+    "tile_m": 16,
+    "unroll": 4,
+    "waves_k": 2
+  },
+  "gfx1151/32/8192/256/272": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": false,
+    "silu": true,
+    "tile_m": 16,
+    "unroll": 2,
+    "waves_k": 2
+  },
+  "gfx1151/40/8192/256/256": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": true,
+    "silu": false,
+    "tile_m": 32,
+    "unroll": 4,
+    "waves_k": 2
+  },
+  "gfx1151/40/8192/256/272": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": true,
+    "silu": false,
+    "tile_m": 32,
+    "unroll": 4,
+    "waves_k": 2
+  },
+  "gfx1151/5/8192/256/256": {
+    "cache": 0,
+    "chains": 1,
+    "exchange": true,
+    "kernel": "subwave",
+    "lanes": 16,
+    "prefetch": false,
+    "silu": true,
+    "waves": 2
+  },
+  "gfx1151/5/8192/256/272": {
+    "cache": 0,
+    "chains": 1,
+    "exchange": true,
+    "kernel": "subwave",
+    "lanes": 16,
+    "prefetch": false,
+    "silu": true,
+    "waves": 2
+  },
+  "gfx1151/56/8192/256/256": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": true,
+    "silu": false,
+    "tile_m": 32,
+    "unroll": 4,
+    "waves_k": 2
+  },
+  "gfx1151/56/8192/256/272": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": true,
+    "silu": false,
+    "tile_m": 32,
+    "unroll": 4,
+    "waves_k": 2
+  },
+  "gfx1151/6/8192/256/272": {
+    "cache": 0,
+    "chains": 1,
+    "exchange": true,
+    "kernel": "subwave",
+    "lanes": 16,
+    "prefetch": false,
+    "silu": true,
+    "waves": 4
+  },
+  "gfx1151/7/8192/256/272": {
+    "cache": 3,
+    "chains": 1,
+    "exchange": true,
+    "kernel": "subwave",
+    "lanes": 16,
+    "prefetch": false,
+    "silu": true,
+    "waves": 8
+  },
+  "gfx1151/8/8192/256/256": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": false,
+    "silu": true,
+    "tile_m": 16,
+    "unroll": 1,
+    "waves_k": 2
+  },
+  "gfx1151/8/8192/256/272": {
+    "cache": 0,
+    "contiguous": true,
+    "early_x": false,
+    "kernel": "split",
+    "row_first": false,
+    "silu": true,
+    "tile_m": 16,
+    "unroll": 2,
+    "waves_k": 2
+  }
+}

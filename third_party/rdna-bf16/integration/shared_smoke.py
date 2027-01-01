@@ -59,7 +59,9 @@ def case(worker, dispatch, shape, args):
         return shared.independent(a, w, g, d, mod.act_fn._forward_method)
 
     assert shared.eligible(mod, x)
-    ordered = isinstance(dispatch.graph[shape][0], shared.OrderedPlan)
+    ordered = isinstance(
+        dispatch.graph[shape][0], (shared.OrderedPlan, shared.Gate4Plan)
+    )
     print("Activation mode", dispatch.activation_mode, flush=True)
     assert (dispatch.activation_mode in ("native", "compiled")) == args.native, (
         dispatch.activation_mode

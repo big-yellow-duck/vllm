@@ -1,0 +1,522 @@
+{
+  "gfx1151/128/12288/64/2048/2112/2112": {
+    "config": {
+      "auxiliary": {
+        "contiguous": 1,
+        "distributed": 1,
+        "group_tile_m": 32,
+        "group_tile_n": 32,
+        "kernel": "local_k",
+        "right_cache_modifier": 6,
+        "shift": 0,
+        "stage_k": 512,
+        "waves_k": 4
+      },
+      "group_m": 4,
+      "group_tile_m": 128,
+      "group_tile_n": 64,
+      "kernel": "pair_prefetch",
+      "pad": -1,
+      "right_cache_modifier": 6,
+      "schedule": 1,
+      "stage_k": 64,
+      "stages": 2,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 1
+  },
+  "gfx1151/16/12288/64/2048/2112/2112": {
+    "config": {
+      "direct": 0,
+      "group_m": 8,
+      "group_tile_m": 32,
+      "group_tile_n": 128,
+      "kernel": "pipeline",
+      "left_cache_modifier": 0,
+      "pad": -1,
+      "right_cache_modifier": 3,
+      "rotate": 0,
+      "schedule": 0,
+      "stage_k": 64,
+      "stages": 1,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 0
+  },
+  "gfx1151/16/6144/32/2048/2048/2048": {
+    "config": {
+      "cache": 0,
+      "gap": 8,
+      "kernel": "interleaved_waves",
+      "pack": 1,
+      "unroll": 2,
+      "waves": 8
+    },
+    "order": 0
+  },
+  "gfx1151/24/6144/32/2048/2048/2048": {
+    "config": {
+      "direct": 0,
+      "group_m": 8,
+      "group_tile_m": 32,
+      "group_tile_n": 16,
+      "kernel": "fixed_wmma",
+      "pad": -1,
+      "right_cache_modifier": 0,
+      "rotate": 2,
+      "rotate_axis": 2,
+      "schedule": 2,
+      "specialize": 1,
+      "stage_k": 64,
+      "stages": 2,
+      "store_cache": 0,
+      "waves_m": 1,
+      "waves_n": 1
+    },
+    "order": 1
+  },
+  "gfx1151/24/6144/32/2048/2112/2112": {
+    "config": {
+      "direct": 0,
+      "group_m": 8,
+      "group_tile_m": 32,
+      "group_tile_n": 16,
+      "kernel": "fixed_wmma",
+      "pad": -1,
+      "right_cache_modifier": 0,
+      "rotate": 2,
+      "rotate_axis": 2,
+      "schedule": 2,
+      "specialize": 1,
+      "stage_k": 64,
+      "stages": 2,
+      "store_cache": 0,
+      "waves_m": 1,
+      "waves_n": 1
+    },
+    "order": 1
+  },
+  "gfx1151/256/12288/64/2048/2112/2112": {
+    "config": {
+      "auxiliary": {
+        "contiguous": 1,
+        "distributed": 1,
+        "group_tile_m": 16,
+        "group_tile_n": 16,
+        "kernel": "local_k",
+        "right_cache_modifier": 6,
+        "shift": 1,
+        "stage_k": 512,
+        "waves_k": 4
+      },
+      "group_m": 4,
+      "group_tile_m": 128,
+      "group_tile_n": 128,
+      "kernel": "pair_prefetch",
+      "pad": -1,
+      "right_cache_modifier": 1,
+      "schedule": 1,
+      "stage_k": 32,
+      "stages": 1,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 1
+  },
+  "gfx1151/256/6144/32/2048/2112/2112": {
+    "config": {
+      "group_m": 8,
+      "group_tile_m": 128,
+      "group_tile_n": 128,
+      "kernel": "prefetch",
+      "pad": -1,
+      "right_cache_modifier": 0,
+      "schedule": 1,
+      "stage_k": 32,
+      "stages": 1,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 0
+  },
+  "gfx1151/32/12288/64/2048/2112/2112": {
+    "config": {
+      "group_m": -4,
+      "group_tile_m": 64,
+      "group_tile_n": 64,
+      "kernel": "prefetch",
+      "pad": -1,
+      "right_cache_modifier": 5,
+      "schedule": 1,
+      "stage_k": 64,
+      "stages": 2,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 0
+  },
+  "gfx1151/40/12288/64/2048/2112/2112": {
+    "config": {
+      "group_m": -4,
+      "group_tile_m": 64,
+      "group_tile_n": 64,
+      "kernel": "prefetch",
+      "pad": -1,
+      "right_cache_modifier": 5,
+      "schedule": 1,
+      "stage_k": 64,
+      "stages": 2,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 0
+  },
+  "gfx1151/40/6144/32/2048/2112/2112": {
+    "config": {
+      "direct": 0,
+      "group_m": 8,
+      "group_tile_m": 64,
+      "group_tile_n": 32,
+      "kernel": "pipeline",
+      "left_cache_modifier": 0,
+      "pad": -1,
+      "right_cache_modifier": 3,
+      "rotate": 0,
+      "schedule": 5,
+      "stage_k": 128,
+      "stages": 1,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 1
+  },
+  "gfx1151/48/12288/64/2048/2112/2112": {
+    "config": {
+      "auxiliary": {
+        "contiguous": 1,
+        "distributed": 1,
+        "group_tile_m": 16,
+        "group_tile_n": 16,
+        "kernel": "local_k",
+        "right_cache_modifier": 6,
+        "shift": 1,
+        "stage_k": 512,
+        "waves_k": 4
+      },
+      "group_m": 4,
+      "group_tile_m": 64,
+      "group_tile_n": 64,
+      "kernel": "pair_prefetch",
+      "pad": -1,
+      "right_cache_modifier": 5,
+      "schedule": 1,
+      "stage_k": 64,
+      "stages": 2,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 1
+  },
+  "gfx1151/48/6144/32/2048/2112/2112": {
+    "config": {
+      "group_m": 8,
+      "group_tile_m": 32,
+      "group_tile_n": 64,
+      "kernel": "pipeline",
+      "left_cache_modifier": 0,
+      "pad": -1,
+      "right_cache_modifier": 1,
+      "rotate": 0,
+      "schedule": 0,
+      "stage_k": 64,
+      "stages": 2,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 2
+  },
+  "gfx1151/512/12288/64/2048/2112/2112": {
+    "config": {
+      "auxiliary": {
+        "contiguous": 1,
+        "distributed": 1,
+        "group_tile_m": 32,
+        "group_tile_n": 32,
+        "kernel": "local_k",
+        "right_cache_modifier": 6,
+        "shift": 0,
+        "stage_k": 512,
+        "waves_k": 4
+      },
+      "group_m": 4,
+      "group_tile_m": 128,
+      "group_tile_n": 128,
+      "kernel": "pair_prefetch",
+      "pad": -1,
+      "right_cache_modifier": 1,
+      "schedule": 1,
+      "stage_k": 32,
+      "stages": 1,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 1
+  },
+  "gfx1151/512/6144/32/2048/2048/2048": {
+    "config": {
+      "auxiliary": {
+        "contiguous": 1,
+        "distributed": 1,
+        "group_tile_m": 32,
+        "group_tile_n": 32,
+        "kernel": "local_k",
+        "right_cache_modifier": 6,
+        "shift": 0,
+        "stage_k": 512,
+        "waves_k": 4
+      },
+      "cache": 0,
+      "kernel": "stage_a",
+      "rotate": 1,
+      "schedule": 2,
+      "stage_k": 64,
+      "stages": 2,
+      "store_cache": 3,
+      "tile_m": 64,
+      "tile_n": 128,
+      "waves": 4
+    },
+    "order": 0
+  },
+  "gfx1151/512/6144/32/2048/2112/2112": {
+    "config": {
+      "auxiliary": {
+        "contiguous": 1,
+        "distributed": 1,
+        "group_tile_m": 16,
+        "group_tile_n": 32,
+        "kernel": "local_k",
+        "right_cache_modifier": 6,
+        "shift": 1,
+        "stage_k": 256,
+        "waves_k": 4
+      },
+      "group_m": 4,
+      "group_tile_m": 128,
+      "group_tile_n": 128,
+      "kernel": "pair_prefetch",
+      "pad": -1,
+      "right_cache_modifier": 0,
+      "schedule": 1,
+      "stage_k": 32,
+      "stages": 1,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 1
+  },
+  "gfx1151/56/12288/64/2048/2112/2112": {
+    "config": {
+      "auxiliary": {
+        "contiguous": 1,
+        "distributed": 1,
+        "group_tile_m": 32,
+        "group_tile_n": 64,
+        "kernel": "local_k",
+        "right_cache_modifier": 6,
+        "shift": 1,
+        "stage_k": 256,
+        "waves_k": 4
+      },
+      "group_m": 4,
+      "group_tile_m": 64,
+      "group_tile_n": 64,
+      "kernel": "pair_prefetch",
+      "pad": -1,
+      "right_cache_modifier": 5,
+      "schedule": 1,
+      "stage_k": 64,
+      "stages": 2,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 1
+  },
+  "gfx1151/56/6144/32/2048/2112/2112": {
+    "config": {
+      "direct": 0,
+      "group_m": 8,
+      "group_tile_m": 64,
+      "group_tile_n": 64,
+      "kernel": "pipeline",
+      "left_cache_modifier": 0,
+      "pad": -1,
+      "right_cache_modifier": 3,
+      "rotate": 0,
+      "schedule": 1,
+      "stage_k": 128,
+      "stages": 2,
+      "waves_m": 2,
+      "waves_n": 4
+    },
+    "order": 1
+  },
+  "gfx1151/6/6144/32/2048/2048/2048": {
+    "config": {
+      "cache": 0,
+      "gap": 8,
+      "kernel": "interleaved_waves",
+      "pack": 1,
+      "unroll": 2,
+      "waves": 2
+    },
+    "order": 1
+  },
+  "gfx1151/6/6144/32/2048/2112/2112": {
+    "config": {
+      "cadence": 0,
+      "direct": 0,
+      "group_m": 1,
+      "group_tile_m": 16,
+      "group_tile_n": 16,
+      "kernel": "fixed_wmma",
+      "left_cache_modifier": 0,
+      "pad": -1,
+      "right_cache_modifier": 0,
+      "rotate": 2,
+      "rotate_axis": 0,
+      "schedule": 2,
+      "specialize": 1,
+      "stage_k": 64,
+      "stages": 1,
+      "store_cache": 0,
+      "traversal": 0,
+      "waves_m": 1,
+      "waves_n": 1
+    },
+    "order": 2
+  },
+  "gfx1151/64/12288/64/2048/2112/2112": {
+    "config": {
+      "group_m": -4,
+      "group_tile_m": 64,
+      "group_tile_n": 64,
+      "kernel": "prefetch",
+      "pad": -1,
+      "right_cache_modifier": 5,
+      "schedule": 1,
+      "stage_k": 64,
+      "stages": 2,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 0
+  },
+  "gfx1151/64/6144/32/2048/2048/2048": {
+    "config": {
+      "aux": {
+        "cache": 3,
+        "unroll": 2
+      },
+      "kernel": "staggered_pair",
+      "main": {
+        "bk": 64,
+        "bm": 32,
+        "bn": 16,
+        "cache": 0,
+        "direct": 0,
+        "group": 8,
+        "schedule": 1,
+        "stages": 2,
+        "wm": 2,
+        "wn": 1
+      }
+    },
+    "order": 1
+  },
+  "gfx1151/64/6144/32/2048/2112/2112": {
+    "config": {
+      "direct": 0,
+      "group_m": 8,
+      "group_tile_m": 64,
+      "group_tile_n": 32,
+      "kernel": "pipeline",
+      "left_cache_modifier": 3,
+      "pad": -1,
+      "right_cache_modifier": 3,
+      "rotate": 1,
+      "schedule": 0,
+      "stage_k": 128,
+      "stages": 1,
+      "waves_m": 2,
+      "waves_n": 2
+    },
+    "order": 1
+  },
+  "gfx1151/7/6144/32/2048/2048/2048": {
+    "config": {
+      "cache": 0,
+      "gap": 8,
+      "kernel": "interleaved_waves",
+      "pack": 1,
+      "unroll": 2,
+      "waves": 8
+    },
+    "order": 1
+  },
+  "gfx1151/7/6144/32/2048/2112/2112": {
+    "config": {
+      "act": 0,
+      "cache": 0,
+      "kernel": "pair_lane",
+      "layout": 0,
+      "move": 3,
+      "pack": 2,
+      "rotate": 2,
+      "schedule": 1,
+      "stage_k": 64,
+      "store_cache": 0,
+      "tile_m": 16,
+      "tile_n": 16,
+      "waves": 1
+    },
+    "order": 1
+  },
+  "gfx1151/8/6144/32/2048/2048/2048": {
+    "config": {
+      "cache": 0,
+      "gap": 8,
+      "kernel": "interleaved_waves",
+      "pack": 1,
+      "unroll": 2,
+      "waves": 2
+    },
+    "order": 0
+  },
+  "gfx1151/8/6144/32/2048/2112/2112": {
+    "config": {
+      "cadence": 0,
+      "direct": 0,
+      "group_m": 1,
+      "group_tile_m": 16,
+      "group_tile_n": 16,
+      "kernel": "fixed_wmma",
+      "left_cache_modifier": 0,
+      "pad": -1,
+      "right_cache_modifier": 3,
+      "rotate": 2,
+      "rotate_axis": 0,
+      "schedule": 5,
+      "specialize": 1,
+      "stage_k": 64,
+      "stages": 1,
+      "store_cache": 0,
+      "traversal": 0,
+      "waves_m": 1,
+      "waves_n": 1
+    },
+    "order": 2
+  }
+}

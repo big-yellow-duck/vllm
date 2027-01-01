@@ -25,7 +25,13 @@ from .strip_down import StripDownConfig, matmul_strip_down
 from .wave_k import WaveK, matmul_wave_k
 from .local_k import LocalKConfig, SpreadConfig, matmul_local_k
 
+from . import partial
+
+from .head_dot import HeadDot, matmul as head_dot
+
 KERNELS = {
+    "compact_bf16_dot": (HeadDot, head_dot),
+    "partial_down": (partial.StripDownConfig, partial.matmul_strip_down),
     "strip_down": (StripDownConfig, matmul_strip_down),
     "wave_k": (WaveK, matmul_wave_k),
     "quadrant": (QuadrantConfig, matmul_quadrant),

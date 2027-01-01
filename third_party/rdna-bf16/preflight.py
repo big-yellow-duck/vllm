@@ -188,14 +188,16 @@ class Runtime:
             "shared_mlp.packed",
             "shared_mlp.wide",
             "shared_mlp.ordered",
+            "shared_mlp.gate4",
         } and launch.__name__ in (
             "_launch_packed",
             "_gate_up",
             "_down",
             "_first",
             "_last",
+            "_launch",
         ):
-            up = launch.__name__ in ("_first", "_gate_up")
+            up = launch.__name__ in ("_first", "_gate_up", "_launch")
             count = 5 if up else 4
 
             def shared(*args):
@@ -282,7 +284,18 @@ class Runtime:
 
             m, n, k, pitch = map(int, dims)
             assert n in (1024, 512) and k == 2048
-            if spec.get("up") and "sigmoid" in spec["up"]:
+            if spec.get("up") and "scalar_unroll" in spec["up"]:
+                from shared_mlp import gate4, wide
+
+                assert arch == "gfx1151" and spec["down"]
+
+                def execute(up, inputs, spec):
+                    if up:
+                        args = gate4.parameters(m, n // 2, gate4.Schedule(**spec))
+                        return gate4.checked(inputs, args)
+                    args = gate4.down_parameters(m, n // 2, wide.Matrix(**spec))
+                    return wide.checked(up, inputs, args)
+            elif spec.get("up") and "sigmoid" in spec["up"]:
                 from shared_mlp import ordered
 
                 assert 1 <= m <= (4 if arch == "gfx1201" else 5)
@@ -303,7 +316,10 @@ class Runtime:
                 def execute(up, inputs, spec):
                     return project(up, inputs, Tile(**spec))
 
-            assert pitch == (2048 if arch == "gfx1201" else 2112)
+            assert pitch == (2048 if arch == "gfx1201" else 2112) or (
+                arch == "gfx1151" and pitch == 2048
+                and not {"scalar_unroll", "sigmoid"}.intersection(spec.get("up") or {})
+            )
             assert set(spec) == {"up", "down"} and any(spec.values())
             device = Device(arch)
             for _ in range(2):
@@ -356,7 +372,7 @@ class Runtime:
                 else {(9216, 640), (4608, 640)}
             )
             assert arch in ARCHES
-            module = "lab1201" if arch == "gfx1201" else "lab1100"
+            module = "lab" + arch[3:]
             plan = import_module(module + ".rdna_linear.paired").prepare(shape, spec)
             device = Device(arch)
             for checked in (False, True):
@@ -459,9 +475,9 @@ def cases(paths):
         if (
             table
             and path.name.startswith("capped_")
-            and path.name != "capped_eager_routes.json"
+            and path.name not in ("capped_routes.json", "capped_eager_routes.json")
         ):
-            raise ValueError("Capped FP32 routes are eager-only")
+            raise ValueError(f"Unknown capped route table {path.name}")
         for key, entries in json.loads(path.read_text()).items():
             # A lab can contain an imported multi-architecture prior table.
             lab = path.parent.parent.name
@@ -473,6 +489,7 @@ def cases(paths):
                     "shared_routes.json",
                     "shared_wmma_routes.json",
                     "shared_ordered_routes.json",
+                    "shared_gate4_routes.json",
                 ):
                     yield path, key, spec, "shared"
                     continue

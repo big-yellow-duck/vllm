@@ -15,7 +15,12 @@ _installed = WeakValueDictionary()
 WIDE_MS = frozenset(
     (16, 24, 32, 40, 48, 56, 64, 128, 256, 512, 1024, 1856, 2048, 4096, 6336, 8192)
 )
-TABLES = ("shared_routes.json", "shared_wmma_routes.json", "shared_ordered_routes.json")
+TABLES = (
+    "shared_routes.json",
+    "shared_wmma_routes.json",
+    "shared_ordered_routes.json",
+    "shared_gate4_routes.json",
+)
 
 
 def specs(arch, *, policy="auto"):
@@ -28,19 +33,19 @@ def specs(arch, *, policy="auto"):
     folder = _ROOT / f"lab{arch[3:]}/rdna_linear"
     rows = {}
     for name in TABLES:
-        # The last table preserves the wvSplitK reduction and Inductor SiLU.
-        # Only replace a faster approximate route after both modes qualify.
+        # Both fixed-order families must qualify under both activations.
         ordered = name == "shared_ordered_routes.json"
-        if ordered and policy == "throughput":
+        gate4 = name == "shared_gate4_routes.json"
+        if (ordered or gate4) and policy == "throughput":
             continue
         path = folder / name
         if not path.is_file():
             continue
         table = parse(arch, json.loads(path.read_bytes()))
         wide = name == "shared_wmma_routes.json"
-        if any((k[0] in WIDE_MS) != wide for k in table):
+        if not gate4 and any((k[0] in WIDE_MS) != wide for k in table):
             raise ValueError(f"Unexpected width in {name}")
-        if any(_ordered(s) != ordered for s in table.values()):
+        if any(_ordered(s) != ordered or _gate4(s) != gate4 for s in table.values()):
             raise ValueError(f"Unexpected shared-expert kernel in {name}")
         rows.update(table)
     return rows
@@ -48,6 +53,10 @@ def specs(arch, *, policy="auto"):
 
 def _ordered(s):
     return any(isinstance(v, dict) and "sigmoid" in v for v in s.values())
+
+
+def _gate4(s):
+    return isinstance(s.get("up"), dict) and "scalar_unroll" in s["up"]
 
 
 def parse(arch, table):
@@ -61,7 +70,16 @@ def parse(arch, table):
             or not (1 <= m <= 8 or m in WIDE_MS)
             or n not in (512, 1024)
             or k != 2048
-            or pitch != (2048 if arch == "gfx1201" else 2112)
+            or (
+                pitch != (2048 if arch == "gfx1201" else 2112)
+                and not (
+                    arch == "gfx1151"
+                    and pitch == 2048
+                    and type(value) is dict
+                    and not _gate4(value)
+                    and not _ordered(value)
+                )
+            )
             or type(value) is not dict
             or set(value) != {"up", "down"}
             or not (value["up"] or value["down"])
@@ -77,6 +95,14 @@ def parse(arch, table):
             16 if arch == "gfx1151" else 8
         ):
             raise ValueError(f"Invalid wvSplitK input chunk for {key}")
+        if _gate4(value) and (
+            arch != "gfx1151"
+            or m not in (6, 7, 8, 16)
+            or not isinstance(value["down"], dict)
+            or value["down"].get("waves_k") != 1
+            or value["down"].get("rotate") != 0
+        ):
+            raise ValueError(f"Invalid four-slice shared gate for {key}")
         rows[m, n, k, pitch] = value
     return rows
 
@@ -94,6 +120,31 @@ class MatrixPlan:
 @dataclass(frozen=True)
 class OrderedPlan:
     params: tuple
+
+
+@dataclass(frozen=True)
+class Gate4Plan:
+    params: tuple
+
+
+def _gate4_plan(shape, spec):
+    from shared_mlp import gate4, wide
+
+    m, n, k, pitch = shape
+    if n not in (512, 1024) or (k, pitch) != (2048, 2112):
+        raise ValueError("Unexpected four-slice shared gate layout")
+    for stage, cls in (("up", gate4.Schedule), ("down", wide.Matrix)):
+        settings = spec[stage]
+        if (
+            type(settings) is not dict
+            or set(settings) != {field.name for field in fields(cls)}
+            or any(type(v) is not int for v in settings.values())
+        ):
+            raise ValueError(f"Invalid four-slice shared {stage} configuration")
+    return (
+        Gate4Plan(gate4.parameters(m, n // 2, gate4.Schedule(**spec["up"]))),
+        MatrixPlan(gate4.down_parameters(m, n // 2, wide.Matrix(**spec["down"]))),
+    )
 
 
 def plans(table):
@@ -147,7 +198,9 @@ def plans(table):
         return parameters(m, stage, Tile(**spec), n // 2)
 
     return {
-        shape: (build(*shape[:2], True, s["up"]), build(*shape[:2], False, s["down"]))
+        shape: _gate4_plan(shape, s)
+        if _gate4(s)
+        else (build(*shape[:2], True, s["up"]), build(*shape[:2], False, s["down"]))
         for shape, s in table.items()
     }
 
@@ -176,6 +229,16 @@ def _compiled(device, shape, plan):
 
     m, n, _, pitch = shape
     up, down = plan
+    if isinstance(up, Gate4Plan):
+        from shared_mlp import gate4, wide
+
+        return (device, up.params) in gate4._COMPILED and (
+            device,
+            m,
+            n // 2,
+            False,
+            down.params,
+        ) in wide._COMPILED
     if m in WIDE_MS or isinstance(up, OrderedPlan):
         if isinstance(up, OrderedPlan):
             from shared_mlp import ordered as backend
@@ -200,6 +263,11 @@ def _run(plan, x, w, g, d, activation=None):
     from shared_mlp.kernels import checked
 
     up, down = plan
+    if isinstance(up, Gate4Plan):
+        from shared_mlp import gate4, wide
+
+        h, scale = gate4.checked((x, w, g), up.params)
+        return wide.checked(False, (h, d, scale), down.params)
     if isinstance(up, OrderedPlan):
         from shared_mlp import ordered
 
@@ -362,10 +430,14 @@ def activation_enabled(act):
             for key, (up, down) in dispatch.graph.items():
                 if up is not None:
                     wrapper = (
-                        type(up) if isinstance(up, (OrderedPlan, MatrixPlan)) else None
+                        type(up)
+                        if isinstance(up, (OrderedPlan, MatrixPlan, Gate4Plan))
+                        else None
                     )
                     args, *tail = up.params if wrapper else up
-                    length = {OrderedPlan: 9, MatrixPlan: 14, None: 9}[wrapper]
+                    length = {OrderedPlan: 9, MatrixPlan: 14, Gate4Plan: 10, None: 9}[
+                        wrapper
+                    ]
                     if len(args) != length or args[-1]:
                         raise ValueError("Invalid shared up activation mode")
                     selected = ((*args[:-1], 1), *tail)

@@ -1,0 +1,1 @@
+{"gfx1151/1/12288/6144/6144":{"cache":6,"cols":1,"hot":0,"kernel":"row_dot","lanes":32,"reduction":1,"rotate":0,"unroll":1,"waves":8},"gfx1151/1/8192/4096/4096":{"cache":6,"chains":2,"contiguous":0,"fixed_k":0,"kernel":"split_dot","rows":1,"unroll":1,"waves":8}}

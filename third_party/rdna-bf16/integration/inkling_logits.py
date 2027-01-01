@@ -7,7 +7,14 @@ from vllm.model_executor.layers.vocab_parallel_embedding import (
     UnquantizedEmbeddingMethod,
 )
 
-from . import _capped_shapes, _direct_ops, _logits_shapes, logits_capped, logits_fp32
+from . import (
+    _head_graphs,
+    _capped_shapes,
+    _direct_ops,
+    _logits_shapes,
+    logits_capped,
+    logits_fp32,
+)
 
 # Subsets of the approved rank-local table with a separate two-GPU
 # confirmation, keyed by (ISA, K). An empty tuple keeps the ordinary gather.
@@ -24,6 +31,34 @@ _TP_GRID = (1, 2, 3, 4, 5, 6, 7, 8, 16, 32, 64, 128, 256, 512)
 
 def _key(x, w):
     return x.size(0), w.size(0), x.size(1), w.stride(0)
+
+
+def _use_capped(x, w, local):
+    """Keep collective routing separate from rank-local graph choices."""
+    key = _key(x, w)
+    graph = _head_graphs.get("capped")
+    if local and graph is not None and key in graph.graph:
+        # The registered dispatcher compiles on a warmup and uses the
+        # ordinary eager choice until actual capture.
+        return True
+    if (
+        not local
+        and graph is not None
+        and key in graph.graph
+        and torch.cuda.is_current_stream_capturing()
+    ):
+        return False
+    if key not in _capped_shapes:
+        return False
+    plain = _head_graphs.get("logits")
+    if plain is not None and key in plain.graph:
+        if torch.cuda.is_current_stream_capturing():
+            return False
+        if key not in plain.ready:
+            # The eager fused path bypasses _apply_head. Warm the selected
+            # separate FP32 path before its first graph capture.
+            logits_fp32(x, w)
+    return True
 
 
 class RDNAInklingLogits(LogitsProcessor):
@@ -129,9 +164,11 @@ class RDNAInklingLogits(LogitsProcessor):
             )
             if (
                 (gather or skip_gather or lm_head.tp_size == 1)
-                and _capped_shapes
+                and (_capped_shapes or "capped" in _head_graphs)
                 and self._plain_fp32(lm_head, hidden_states, embedding_bias)
-                and _key(hidden_states, lm_head.weight) in _capped_shapes
+                and _use_capped(
+                    hidden_states, lm_head.weight, skip_gather or lm_head.tp_size == 1
+                )
             ):
                 logits = logits_capped(hidden_states, lm_head.weight)
             elif gather:

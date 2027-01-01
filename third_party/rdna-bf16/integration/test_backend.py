@@ -40,9 +40,10 @@ class BackendTests(TestCase):
         for arch, op in (
             ("gfx900", "linear"),
             ("gfx1201", "routed_moe"),
-            ("gfx1151", "shared_mlp"),
         ):
             self.assertEqual(api.supported_epilogues(arch, op), ())
+        with patch.object(api.shared, "specs", return_value={}):
+            self.assertEqual(api.supported_epilogues("gfx1151", "shared_mlp"), ())
         self.assertIsNone(api.try_pair(None, None, None, family="moe"))
         self.assertIsNone(api.try_pair(None, None, None, family="gdn", epilogue="relu"))
 

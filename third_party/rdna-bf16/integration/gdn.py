@@ -54,7 +54,7 @@ def plans(arch, config, family="gdn"):
     active = _capture_routes(config, specs(arch, family))
     if not active:
         return {}
-    module = "lab1201" if arch == "gfx1201" else "lab1100"
+    module = "lab" + arch[3:]
     prepare = import_module(module + ".rdna_linear.paired").prepare
     return {shape: prepare(shape, spec) for shape, spec in active.items()}
 

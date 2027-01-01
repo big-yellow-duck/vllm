@@ -1,0 +1,362 @@
+{
+  "gfx1151/1/512/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 2,
+      "reduction": 1,
+      "rows": 1,
+      "waves": 1
+    },
+    "up": {
+      "cache": 3,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 0,
+      "rows": 1,
+      "waves": 8
+    }
+  },
+  "gfx1151/2/1024/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 0,
+      "rows": 2,
+      "waves": 2
+    },
+    "up": {
+      "cache": 3,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 1,
+      "pack": 1,
+      "reduction": 2,
+      "rows": 2,
+      "waves": 8
+    }
+  },
+  "gfx1151/2/512/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 2,
+      "rows": 2,
+      "waves": 1
+    },
+    "up": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 2,
+      "waves": 8
+    }
+  },
+  "gfx1151/3/1024/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 1,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 3,
+      "waves": 2
+    },
+    "up": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 1,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 3,
+      "waves": 8
+    }
+  },
+  "gfx1151/3/512/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 3,
+      "waves": 1
+    },
+    "up": {
+      "cache": 6,
+      "chains": 4,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 1,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 3,
+      "waves": 8
+    }
+  },
+  "gfx1151/4/1024/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 1,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 4,
+      "waves": 2
+    },
+    "up": {
+      "cache": 6,
+      "chains": 1,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 4,
+      "waves": 8
+    }
+  },
+  "gfx1151/4/512/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 1,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 2,
+      "rows": 4,
+      "waves": 1
+    },
+    "up": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 1,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 4,
+      "waves": 8
+    }
+  },
+  "gfx1151/5/1024/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 4,
+      "reduction": 1,
+      "rows": 5,
+      "waves": 1
+    },
+    "up": {
+      "cache": 6,
+      "chains": 1,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 5,
+      "waves": 8
+    }
+  },
+  "gfx1151/5/512/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 8,
+      "reduction": 0,
+      "rows": 5,
+      "waves": 1
+    },
+    "up": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 1,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 5,
+      "waves": 8
+    }
+  },
+  "gfx1151/6/1024/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 0,
+      "rows": 6,
+      "waves": 2
+    },
+    "up": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 2,
+      "rows": 6,
+      "waves": 8
+    }
+  },
+  "gfx1151/6/512/2048/2048": {
+    "down": {
+      "cache": 1,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 2,
+      "rows": 6,
+      "waves": 1
+    },
+    "up": {
+      "cache": 6,
+      "chains": 4,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 2,
+      "rows": 6,
+      "waves": 8
+    }
+  },
+  "gfx1151/7/1024/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 7,
+      "waves": 2
+    },
+    "up": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 1,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 7,
+      "waves": 8
+    }
+  },
+  "gfx1151/7/512/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 1,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 7,
+      "waves": 1
+    },
+    "up": {
+      "cache": 6,
+      "chains": 1,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 1,
+      "pack": 1,
+      "reduction": 0,
+      "rows": 7,
+      "waves": 8
+    }
+  },
+  "gfx1151/8/1024/2048/2048": {
+    "down": {
+      "cache": 6,
+      "chains": 1,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 8,
+      "waves": 2
+    },
+    "up": {
+      "cache": 6,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 1,
+      "rows": 8,
+      "waves": 8
+    }
+  },
+  "gfx1151/8/512/2048/2048": {
+    "down": {
+      "cache": 1,
+      "chains": 2,
+      "contiguous": 0,
+      "first": 0,
+      "fold": 0,
+      "pack": 8,
+      "reduction": 1,
+      "rows": 8,
+      "waves": 1
+    },
+    "up": {
+      "cache": 0,
+      "chains": 4,
+      "contiguous": 0,
+      "first": 1,
+      "fold": 0,
+      "pack": 1,
+      "reduction": 0,
+      "rows": 8,
+      "waves": 8
+    }
+  }
+}

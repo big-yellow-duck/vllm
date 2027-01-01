@@ -143,7 +143,7 @@ def install(worker, arch, in_forward):
     eager = plans(specs(arch, True))
     if not graph and not eager:
         return
-    if eager and arch in ("gfx1100", "gfx1201"):
+    if eager and arch in ("gfx1100", "gfx1151", "gfx1201"):
         # Only eager launches benefit from caching the validated parameters.
         # Reuse the same callable for a matching graph warmup so the dry run
         # still launches that operator exactly once.
