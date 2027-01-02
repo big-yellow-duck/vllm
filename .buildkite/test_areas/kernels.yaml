@@ -522,6 +522,7 @@ steps:
       - image-build-amd
       source_file_dependencies:
       - tests/models/muse_glimmer/test_amd_int4.py
+      - tests/config_utils.py
       - csrc/
       - vllm/
       - tests/kernels/
@@ -558,6 +559,7 @@ steps:
           tests/kernels/test_minimax_m3_sparse_attn_fp8_scale.py
           tests/kernels/test_muse_spark_rocm_decode_moe.py
           tests/kernels/test_muse_spark_router_bf16x3.py
+          tests/kernels/quantization/fractional_q4/test_cdna4.py
           tests/models/muse_glimmer/test_amd_int4.py
           tests/kernels/test_onednn.py
           tests/kernels/test_relu2_fp8_quant.py
@@ -1762,3 +1764,51 @@ steps:
   - tests/kernels/mamba/utils.py
   commands:
   - pytest -v -s tests/kernels/mamba/test_mamba_ssm.py tests/kernels/mamba/test_replayssm_standard_decode_mamba2.py
+
+- label: ":amd: (Strix Halo) Fractional Q4 Kernels"
+  key: amd-fractional-q4-gfx1151
+  automatic_shard: true
+  dind: false
+  device: gfx1151
+  optional: true
+  timeout_in_minutes: 15
+  depends_on:
+  - image-build-amd
+  working_dir: "/vllm-workspace/"
+  source_file_dependencies:
+  - vllm/model_executor/kernels/linear/fractional_q4/
+  - vllm/model_executor/layers/quantization/__init__.py
+  - vllm/model_executor/layers/quantization/fractional_q4.py
+  - vllm/platforms/rocm.py
+  - tests/kernels/quantization/fractional_q4/
+  - tests/models/muse_glimmer/test_amd_int4.py
+  - tests/config_utils.py
+  commands:
+  - >-
+      pytest -v -s
+      tests/kernels/quantization/fractional_q4/test_rdna3.py
+      tests/models/muse_glimmer/test_amd_int4.py
+
+- label: ":amd: (R9700) Fractional Q4 Kernels"
+  key: amd-fractional-q4-gfx1201
+  automatic_shard: true
+  dind: false
+  device: gfx1201
+  optional: true
+  timeout_in_minutes: 15
+  depends_on:
+  - image-build-amd
+  working_dir: "/vllm-workspace/"
+  source_file_dependencies:
+  - vllm/model_executor/kernels/linear/fractional_q4/
+  - vllm/model_executor/layers/quantization/__init__.py
+  - vllm/model_executor/layers/quantization/fractional_q4.py
+  - vllm/platforms/rocm.py
+  - tests/kernels/quantization/fractional_q4/
+  - tests/models/muse_glimmer/test_amd_int4.py
+  - tests/config_utils.py
+  commands:
+  - >-
+      pytest -v -s
+      tests/kernels/quantization/fractional_q4/test_rdna4.py
+      tests/models/muse_glimmer/test_amd_int4.py

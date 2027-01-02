@@ -408,6 +408,48 @@ class TestUnsent:
         with pytest.raises(RuntimeError, match="attn.kv_b.weight"):
             finish_direct_reload(model, _MODEL_CONFIG, _DEVICE)
 
+    @pytest.mark.parametrize("allow_partial", [False, True])
+    def test_sleep_preserved_linear_keeps_runtime_layout(self, allow_partial):
+        model = _cold_start(_checkpoint())
+        before = _state(model)
+        config = SimpleNamespace(
+            **vars(_MODEL_CONFIG), sleep_preserve_parameter_names=["proj.*"]
+        )
+        updated = _checkpoint(1.01)
+        del updated["proj.weight"]
+        begin_direct_reload(model)
+        model.load_weights(updated.items())
+        finish_direct_reload(model, config, _DEVICE, allow_partial)
+        _assert_same(_state(model), before, names=["proj.weight"], addresses=True)
+        assert _runs(model)["proj"] == 1
+        updated["proj.weight"] = _checkpoint()["proj.weight"]
+        _assert_same(_state(model), _state(_cold_start(updated)))
+
+    def test_sleep_cannot_preserve_a_zero_filled_parameter(self):
+        model = _cold_start(_checkpoint())
+        model.proj.weight.fill_on_reload = True
+        config = SimpleNamespace(
+            **vars(_MODEL_CONFIG), sleep_preserve_parameter_names=["proj.*"]
+        )
+        updated = _checkpoint(1.01)
+        del updated["proj.weight"]
+        begin_direct_reload(model)
+        model.load_weights(updated.items())
+        with pytest.raises(RuntimeError, match=r"did not load 1 .*proj\.weight"):
+            finish_direct_reload(model, config, _DEVICE)
+
+    def test_sleep_preserved_part_of_packed_layer_is_refused(self):
+        model = _cold_start(_checkpoint())
+        config = SimpleNamespace(
+            **vars(_MODEL_CONFIG), sleep_preserve_parameter_names=["nvfp4.weight"]
+        )
+        updated = _checkpoint(1.01)
+        del updated["nvfp4.weight"]
+        begin_direct_reload(model)
+        model.load_weights(updated.items())
+        with pytest.raises(NotImplementedError, match="nvfp4 got only some"):
+            finish_direct_reload(model, config, _DEVICE)
+
     def test_tensor_without_post_processing_keeps_its_bytes(self):
         # a frozen table the trainer does not send (Engram, an n-gram
         # embedding), kept by level 2 sleep: its module has no post-load

@@ -3146,6 +3146,9 @@ steps:
   optional: true
   working_dir: "/vllm-workspace/"
   source_file_dependencies:
+  - vllm/model_executor/kernels/linear/fractional_q4/
+  - tests/kernels/quantization/fractional_q4/test_tp.py
+  - tests/kernels/quantization/fractional_q4/utils.py
   - csrc/rocm/quickreduce/
   - vllm/distributed/
   - vllm/model_executor/layers/
@@ -3187,6 +3190,7 @@ steps:
   - tests/models/ergo/test_amd_moe.py
   - tests/models/ergo/test_mega_moe.py
   commands:
+  - pytest -v -s tests/kernels/quantization/fractional_q4/test_tp.py
   - pytest -v -s tests/distributed/test_context_parallel.py
   - pytest -v -s tests/v1/attention/test_rocm_mla_dcp_context.py
   - pytest -v -s tests/distributed/test_dcp_a2a.py -k v_up_proj
@@ -4534,6 +4538,8 @@ steps:
   - csrc/
   - vllm/
   - tests/kernels/
+  - tests/config_utils.py
+  - tests/models/muse_glimmer/test_amd_int4.py
   - tests/models/muse_glimmer/test_amd_nvfp4.py
   - tests/models/muse_glimmer/test_decoder_kernels.py
   - vllm/platforms/rocm.py
@@ -4564,6 +4570,8 @@ steps:
       tests/kernels/test_minimax_m3_sparse_attn_fp8_scale.py
       tests/kernels/test_muse_spark_rocm_decode_moe.py
       tests/kernels/test_muse_spark_router_bf16x3.py
+      tests/kernels/quantization/fractional_q4/test_cdna4.py
+      tests/models/muse_glimmer/test_amd_int4.py
       tests/kernels/test_onednn.py
       tests/kernels/test_relu2_fp8_quant.py
       tests/models/muse_glimmer/test_amd_nvfp4.py
