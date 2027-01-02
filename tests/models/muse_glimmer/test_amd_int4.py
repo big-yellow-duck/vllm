@@ -190,13 +190,21 @@ def test_fractional_q4_meta_weights():
     assert layer.weight_scale.shape == layer.weight_offset.shape == (32, 8)
 
 
-def test_unsupported_rotation():
+@pytest.mark.parametrize("targeted", [False, True])
+@pytest.mark.parametrize(
+    "spec", [QuantSpec(hadamard_size=32), QuantSpec(activation=None, hadamard_size=32)]
+)
+def test_unsupported_rotation(targeted, spec):
+    prefix = "layers.0.down_proj"
     config = _config()
-    config.online_quantization_config = OnlineQuantizationConfig(
-        QuantizationConfigArgs(linear=QuantSpec(activation=None, hadamard_size=32))
+    args = (
+        QuantizationConfigArgs(targets={prefix: spec})
+        if targeted
+        else QuantizationConfigArgs(linear=spec)
     )
+    config.online_quantization_config = OnlineQuantizationConfig(args)
     with pytest.raises(ValueError, match="hadamard_size=32"):
-        _linear(config, 2048, 32)
+        ReplicatedLinear(2048, 32, quant_config=config, prefix=prefix, disable_tp=True)
 
 
 @requires_packed
@@ -255,6 +263,16 @@ def test_fractional_q4_graph_reload(bits):
         new = checkpoint(0xD3, 0.25, -3)
         metadata = [ParamMeta(n, t.dtype, tuple(t.shape)) for n, t in new.items()]
         load_planned(model, plan_loads(model, metadata), new.items())
+        finish_direct_reload(model, model_config, x.device)
+        assert addresses == [p.data_ptr() for p in layer.parameters()]
+        graph.replay()
+        torch.testing.assert_close(
+            out, torch.full_like(out, total * (13 - 3) * 0.25), rtol=0, atol=0
+        )
+
+        # The sender omits preserved weights. They are already in runtime layout.
+        model_config.sleep_preserve_parameter_names = ["proj.*"]
+        begin_direct_reload(model)
         finish_direct_reload(model, model_config, x.device)
         assert addresses == [p.data_ptr() for p in layer.parameters()]
         graph.replay()

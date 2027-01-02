@@ -549,21 +549,33 @@ class OnlineQuantizationConfig(QuantizationConfig):
             table,
         )
 
+    def get_layer_spec(
+        self, layer_cls: type[torch.nn.Module], prefix: str
+    ) -> QuantSpec | None:
+        """Return the user's spec, including overrides without a weight key."""
+        if self.args.targets is not None:
+            matched = self._resolve_targets_quant_method_metadata(prefix, layer_cls)
+            return matched[3] if matched is not None else None
+        if should_ignore_layer(
+            prefix,
+            ignore=self.ignored_layers,
+            fused_mapping=self.packed_modules_mapping,
+            use_fnmatch=True,
+        ):
+            return None
+        if issubclass(layer_cls, ParallelLMHead):
+            return self.args.lm_head
+        if issubclass(layer_cls, LinearBase):
+            return self.args.linear
+        if issubclass(layer_cls, RoutedExperts):
+            return self.args.moe
+        return None
+
     def get_activation_override(
         self, layer_cls: type[torch.nn.Module], prefix: str
     ) -> QuantSpec | None:
         """Return this layer's explicit activation override, including `null`."""
-        if self.args.targets is not None:
-            matched = self._resolve_targets_quant_method_metadata(prefix, layer_cls)
-            spec = matched[3] if matched is not None else None
-        elif issubclass(layer_cls, RoutedExperts):
-            spec = self.args.moe
-        elif issubclass(layer_cls, ParallelLMHead):
-            spec = self.args.lm_head
-        elif issubclass(layer_cls, LinearBase):
-            spec = self.args.linear
-        else:
-            return None
+        spec = self.get_layer_spec(layer_cls, prefix)
         return spec if spec is not None and "activation" in spec.fields_set else None
 
     def get_quant_method(

@@ -347,6 +347,7 @@ def test_activation_override_config_distinguishes_omitted_and_bf16(targets, spec
         else QuantizationConfigArgs(moe=spec)
     )
     config = OnlineQuantizationConfig(args)
+    assert config.get_layer_spec(RoutedExperts, prefix) == spec
     override = config.get_activation_override(RoutedExperts, prefix)
     if "activation" in spec.fields_set:
         assert override is not None and override.activation == spec.activation
@@ -354,6 +355,17 @@ def test_activation_override_config_distinguishes_omitted_and_bf16(targets, spec
         assert override is None
     other = config.get_activation_override(RoutedExperts, "model.layers.1.mlp.experts")
     assert other == (None if targets else override)
+
+
+def test_ignored_layer_keeps_checkpoint_activations():
+    prefix = "model.layers.0.mlp.down_proj"
+    spec = QuantSpec(activation=None)
+    config = OnlineQuantizationConfig(
+        QuantizationConfigArgs(linear=spec, ignore=["*.down_proj"])
+    )
+    assert config.get_layer_spec(_TestLinear, prefix) is None
+    assert config.get_activation_override(_TestLinear, prefix) is None
+    assert config.get_activation_override(_TestLinear, "model.gate_proj") == spec
 
 
 @pytest.mark.parametrize(

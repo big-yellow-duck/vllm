@@ -61,7 +61,7 @@ class RocmFractionalQ4Config(FractionalQ4Config):
         bits = self.activation_bits
         online = self.online_quantization_config
         if online is not None and isinstance(layer, (LinearBase, ParallelLMHead)):
-            spec = online.get_activation_override(type(layer), prefix)
+            spec = online.get_layer_spec(type(layer), prefix)
             if spec is not None and spec.weight is None:
                 if spec.hadamard_size is not None:
                     raise ValueError(
@@ -73,7 +73,8 @@ class RocmFractionalQ4Config(FractionalQ4Config):
                         f"{prefix}: ROCm fractional_q4 only supports activation=null "
                         "as an activation override"
                     )
-                bits = 16
+                if "activation" in spec.fields_set:
+                    bits = 16
         if isinstance(layer, LinearBase) and prefix.endswith("_conv.kernel_projection"):
             return UnquantizedLinearMethod()
         method = super().get_quant_method(layer, prefix)

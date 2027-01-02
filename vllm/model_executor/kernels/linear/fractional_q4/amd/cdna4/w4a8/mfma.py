@@ -26,8 +26,8 @@ def _build(k: int, c: MfmaConfig):
     chunk = c.groups_per_wave
     weight_ahead, activation_ahead = (4, 5) if c.rows == 32 and ns == 1 else (5, 4)
     # Broadcast row sums via FP32 MFMA for short segments or when
-    # each 16 rows own one N tile. The 39-group TP shard is faster
-    # with the vector correction for both its split sizes.
+    # each 16 rows own one N tile. The 39-group TP shard uses
+    # vector correction for both split sizes.
     broadcast = k != 9984 and (chunk < 13 or c.rows == 16 * ns)
     waves = groups // chunk
     if groups % chunk or not 1 <= waves <= 16:
