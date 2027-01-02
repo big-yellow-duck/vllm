@@ -889,7 +889,6 @@ steps:
       - vllm/v1/attention/ops/rocm_aiter_mla_prefill.py
       - vllm/v1/attention/ops/dcp.py
       commands:
-      - python -c "import flydsl.compiler"
       - pytest -v -s tests/kernels/quantization/fractional_q4/test_tp.py
       - pytest -v -s tests/distributed/test_context_parallel.py
       - pytest -v -s tests/v1/attention/test_rocm_mla_dcp_context.py

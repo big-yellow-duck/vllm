@@ -26,6 +26,8 @@ def _build(k: int, c: MfmaConfig):
     chunk = c.groups_per_wave
     weight_ahead, activation_ahead = (4, 5) if c.rows == 32 and ns == 1 else (5, 4)
     waves = groups // chunk
+    if groups % chunk or not 1 <= waves <= 16:
+        raise ValueError("W4A8 needs 1 to 16 equal segments of G256 groups")
     threads = waves * 64
     steps = GROUP // 32
     tile_bytes = c.rows * 32 * ns * 4
@@ -244,6 +246,8 @@ def _build(k: int, c: MfmaConfig):
 
 def w4a8_mfma(qx, xs, sx, qw, ws, config):
     m, k = qx.shape
+    if config.rows == 16 and m > 16:
+        raise ValueError("The 16-row W4A8 tile requires M <= 16")
     n = qw.shape[0]
     y = qx.new_empty((m, n), dtype=torch.bfloat16)
     mb = -(-m // 32)

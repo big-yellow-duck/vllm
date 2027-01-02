@@ -178,6 +178,8 @@ def _build(
     wm, wn = block_m // 32, block_n // 128
     groups = k // GROUP
     count = groups // splits
+    if groups % splits or count < 2:
+        raise ValueError("Staged W4A8 needs equal splits of at least two G256 groups")
     n_acc = wm * wn
     wide = n_acc == 6
     stage_bytes = block_m * 128

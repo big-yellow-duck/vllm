@@ -3,6 +3,8 @@
 
 from dataclasses import dataclass
 
+from ..types import _BaseGemmConfig
+
 
 @dataclass(frozen=True, kw_only=True)
 class MfmaConfig:
@@ -12,6 +14,14 @@ class MfmaConfig:
     groups_per_wave: int
     tiles_n: int = 1
     stream_weights: bool = False
+
+    def __post_init__(self):
+        if (
+            self.rows not in (16, 32)
+            or self.tiles_n not in (1, 2)
+            or self.groups_per_wave < 1
+        ):
+            raise ValueError("Invalid W4A8 register tile")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -25,17 +35,37 @@ class StagedConfig:
     quant_rows: int = 1
     stream_weights: bool = False
 
+    def __post_init__(self):
+        # Four N waves each consume 32-column panels.
+        if (
+            min(self.bm, self.bn, self.group_m, self.split_k) < 1
+            or self.bm % 32
+            or self.bn % 128
+            or self.bm * self.bn > 96 * 256
+            or self.quant_rows not in (1, 2, 4)
+        ):
+            raise ValueError("Invalid W4A8 staged tile")
+
 
 @dataclass(frozen=True, kw_only=True)
-class W4A16Config:
+class W4A16Config(_BaseGemmConfig):
     """Wave tile in units of 16 rows/columns and the workgroup wave grid."""
 
-    tiles_n: int = 1
-    tiles_m: int = 1
     split_k: int
-    waves_m: int = 1
-    waves_n: int = 1
     stream_weights: bool = False
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.split_k < 1 or self.waves_m * self.waves_n > 16:
+            raise ValueError("Invalid W4A16 split or wave grid")
+        if self.waves_m == 1 and self.waves_n != 1:
+            raise ValueError("Register-only W4A16 needs a single wave")
+        if self.wide and self.tiles_n % 2:
+            raise ValueError("32x32 MFMA needs pairs of 16-column panels")
+
+    @property
+    def wide(self) -> bool:
+        return self.waves_m > 1 and self.tiles_m % 2 == 0
 
 
 Cdna4Config = MfmaConfig | StagedConfig | W4A16Config

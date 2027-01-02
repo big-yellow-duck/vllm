@@ -3190,7 +3190,6 @@ steps:
   - tests/models/ergo/test_amd_moe.py
   - tests/models/ergo/test_mega_moe.py
   commands:
-  - python -c "import flydsl.compiler"
   - pytest -v -s tests/kernels/quantization/fractional_q4/test_tp.py
   - pytest -v -s tests/distributed/test_context_parallel.py
   - pytest -v -s tests/v1/attention/test_rocm_mla_dcp_context.py
@@ -4545,7 +4544,6 @@ steps:
   - tests/models/muse_glimmer/test_decoder_kernels.py
   - vllm/platforms/rocm.py
   commands:
-  - python -c "import flydsl.compiler"
   - >-
       pytest -v -s
       tests/kernels/attention/test_minimax_m3_nvfp4_index.py

@@ -533,7 +533,6 @@ steps:
       # Keep the ROCm exclusions from #50519: incompatible FlyDSL TurboQuant
       # and a CUDA source check whose files are absent from the AMD test image.
       commands:
-      - python -c "import flydsl.compiler"
       - >-
           pytest -v -s
           tests/kernels/test_apply_repetition_penalties.py
@@ -1785,7 +1784,6 @@ steps:
   - tests/models/muse_glimmer/test_amd_int4.py
   - tests/config_utils.py
   commands:
-  - python -c "import flydsl.compiler"
   - >-
       pytest -v -s
       tests/kernels/quantization/fractional_q4/test_rdna3.py
@@ -1810,7 +1808,6 @@ steps:
   - tests/models/muse_glimmer/test_amd_int4.py
   - tests/config_utils.py
   commands:
-  - python -c "import flydsl.compiler"
   - >-
       pytest -v -s
       tests/kernels/quantization/fractional_q4/test_rdna4.py

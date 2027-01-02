@@ -50,7 +50,7 @@ def _build(k: int, cfg: W4A16Config):
     cache_modifier = 2 if cfg.stream_weights else 0
     # The 32x32x16 MFMA consumes two adjacent 16-row panels, each
     # in two K steps. A 48-row strip uses 16x16x32 to avoid padding.
-    wide = staged and tm % 2 == 0
+    wide = cfg.wide
     span = 2 if wide else 1
     entries = 16 if wide else 4
     num_acc = (tm // span) * (tn // span)
@@ -59,11 +59,15 @@ def _build(k: int, cfg: W4A16Config):
     panels = 2 if staged and (tm in (2, 6) or tn != 4) else 1
     buffers = 2 * panels
     groups = k // GROUP
+    if groups % splits:
+        raise ValueError("W4A16 splits must divide the G256 groups")
     count = groups // splits
     # A 16x32 panel occupies 1024 bytes and maps to one wave's 16-byte loads.
     loads_a, loads_b = -(-bm // waves), -(-bn // waves)
     a_bytes, b_bytes = loads_a * waves * 1024, loads_b * waves * 1024
     lds_bytes = buffers * (a_bytes + b_bytes)
+    if staged and lds_bytes > 160 * 1024:
+        raise ValueError("W4A16 tile exceeds the CDNA 4 LDS capacity")
     name = (
         f"fq4_w4a16_mfma_k{k}_{bm * 16}x{bn * 16}"
         f"_w{mw}x{nw}_sk{splits}_nt{cache_modifier}"
@@ -318,7 +322,6 @@ def _build(k: int, cfg: W4A16Config):
 def w4a16_mfma(x, qw, ws, config):
     m, k = x.shape
     n = qw.shape[0]
-    width = 16 * config.waves_n
     if config.split_k > 1:
         y = x.new_empty((config.split_k, m, n), dtype=torch.float32)
     else:
@@ -332,7 +335,7 @@ def w4a16_mfma(x, qw, ws, config):
         y.data_ptr(),
         m,
         n,
-        -(-m // (16 * config.waves_m * config.tiles_m)),
-        -(-n // (width * config.tiles_n)),
+        -(-m // config.bm),
+        -(-n // config.bn),
     )
     return reduce_split_k(y) if config.split_k > 1 else y

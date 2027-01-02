@@ -154,16 +154,18 @@ def test_w4a16_last_column_tile(m, n, k):
     """An odd number of 16-column tiles and a strided checkpoint shard."""
     with torch.device("cuda"):
         x = torch.zeros((m, k), dtype=torch.bfloat16)
-        x[:, -1] = 0.375
+        x[:, -1] = (torch.arange(m) % 7 - 3) / 8
         packed = torch.zeros((n, k), dtype=torch.uint8)[:, ::2]
         scale = torch.zeros((n, k // 128), dtype=torch.float16)[:, ::2]
         offset = torch.zeros((n, k // 128), dtype=torch.float16)[:, ::2]
         packed.fill_(0xA2)
         scale.fill_(0.5)
+        scale[-16:] = 0.25
         offset.fill_(-1.75)
     weights = dispatch.prepare(Layout.CDNA4_W4A16, packed, scale, offset)
     actual = _linear(x, weights, 16)
-    expected = torch.full_like(actual, 0.375 * (10 - 1.75) * 0.5)
+    expected = (x[:, -1:] * ((10 - 1.75) * 0.5)).expand(m, n).clone()
+    expected[:, -16:] *= 0.5
     torch.testing.assert_close(actual, expected, atol=0, rtol=0)
 
 

@@ -63,9 +63,14 @@ class RocmFractionalQ4Config(FractionalQ4Config):
         if online is not None and isinstance(layer, (LinearBase, ParallelLMHead)):
             spec = online.get_activation_override(type(layer), prefix)
             if spec is not None and spec.weight is None:
+                if spec.hadamard_size is not None:
+                    raise ValueError(
+                        f"{prefix}: ROCm fractional_q4 cannot rotate packed weights "
+                        f"with hadamard_size={spec.hadamard_size}"
+                    )
                 if spec.activation is not None:
                     raise ValueError(
-                        "ROCm fractional_q4 only supports activation=null "
+                        f"{prefix}: ROCm fractional_q4 only supports activation=null "
                         "as an activation override"
                     )
                 bits = 16
@@ -87,10 +92,13 @@ class RocmFractionalQ4LinearMethod(FractionalQ4W4A8LinearMethod):
 
     def create_weights(self, layer: torch.nn.Module, *args, **kwargs) -> None:
         super().create_weights(layer, *args, **kwargs)
+        scale = layer.weight_scale
+        if scale.is_meta:
+            # Encoder-only models instantiate text layers without storage.
+            return
         # CDNA reads adjacent factor halves as one interleaved buffer. The
         # reload planner identifies destinations by storage, so slice the
         # storage itself rather than making two views of the same storage.
-        scale = layer.weight_scale
         size = scale.nbytes
         factors = scale.new_empty(2 * scale.numel()).untyped_storage()
         for param, start in ((scale, 0), (layer.weight_offset, size)):

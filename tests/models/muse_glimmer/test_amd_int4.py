@@ -181,6 +181,24 @@ def test_unsupported_activation_override(prefix):
         ReplicatedLinear(512, 32, quant_config=config, prefix=prefix, disable_tp=True)
 
 
+def test_fractional_q4_meta_weights():
+    """Encoder-only models construct the text tower on the meta device."""
+    with torch.device("meta"):
+        layer = _linear(_config(), 2048, 32)
+    assert all(p.is_meta for p in layer.parameters())
+    assert layer.weight_packed.shape == (32, 1024)
+    assert layer.weight_scale.shape == layer.weight_offset.shape == (32, 8)
+
+
+def test_unsupported_rotation():
+    config = _config()
+    config.online_quantization_config = OnlineQuantizationConfig(
+        QuantizationConfigArgs(linear=QuantSpec(activation=None, hadamard_size=32))
+    )
+    with pytest.raises(ValueError, match="hadamard_size=32"):
+        _linear(config, 2048, 32)
+
+
 @requires_packed
 @pytest.mark.parametrize("bits", [8, 16])
 def test_fractional_q4_graph_reload(bits):

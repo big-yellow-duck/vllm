@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Device guards and independent fractional INT4 projection references."""
 
+import os
 from importlib.util import find_spec
 
 import pytest
@@ -17,7 +18,8 @@ IS_CDNA4 = IS_RDNA3 = IS_RDNA4 = False
 if (
     current_platform.is_rocm()
     and torch.cuda.is_available()
-    and find_spec("flydsl") is not None
+    # A missing FlyDSL install should fail the ROCm image tests in CI.
+    and (os.environ.get("BUILDKITE") or find_spec("flydsl") is not None)
 ):
     from vllm.platforms.rocm import get_cdna_version, on_rdna4
     from vllm.platforms.rocm import on_gfx11 as on_rdna3
