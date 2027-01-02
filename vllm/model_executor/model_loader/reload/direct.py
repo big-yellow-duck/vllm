@@ -187,7 +187,8 @@ def _check_update_complete(
     tensors owned by another model and those level 2 sleep preserves.
     `load_weights` reports parameter names, whatever checkpoint names fed
     them (fused or per-expert); a tied parameter counts under either name.
-    Returns the ids of the parameters a partial update sent and left out."""
+    Returns the ids of the parameters the update sent and left out, including
+    whole layers preserved across sleep."""
     loaded = model.__dict__.pop("_loaded_params", None)
     required = model.__dict__.get("_required_params")
     if loaded is None or required is None:  # the model does not report loads
@@ -206,17 +207,17 @@ def _check_update_complete(
         if (ckpt := getattr(p, "_ckpt", None)) is not None
         and ckpt[0] is not model._ckpt_owner
     )
+    # Sleep-preserved layers still hold runtime bytes. Like other omitted
+    # layers, they must skip post-load processing even on a full update.
+    omitted = [n for n in required if params.get(n, n) not in covered]
+    left_out = {id(params[n]) for n in omitted if n in params}
     missing = sorted(
         n
-        for n in required
-        if params.get(n, n) not in covered
-        and not any(fnmatchcase(n, p) for p in preserved)
+        for n in omitted
+        # `begin` zero-filled these so every update must resend them.
+        if getattr(params.get(n), "fill_on_reload", False)
+        or (not allow_partial and not any(fnmatchcase(n, p) for p in preserved))
     )
-    left_out: set[int] = set()
-    if allow_partial:
-        # `begin` zero-filled these, so even a partial update must resend them
-        left_out = {id(params[n]) for n in missing if n in params}
-        missing = [n for n in missing if getattr(params.get(n), "fill_on_reload", 0)]
     if missing:
         raise RuntimeError(
             f"direct reload: the update did not load {len(missing)} parameters "
@@ -229,7 +230,7 @@ def _check_update_complete(
 def _keep_left_out(
     model: torch.nn.Module, sent: set[int], left_out: set[int]
 ) -> set[int]:
-    """Return the linear and MoE layers a partial update left out whole, with
+    """Return the linear and MoE layers the update left out whole, with
     their tensors back in runtime layout, so that PWAL skips them."""
     from vllm.model_executor.layers.fused_moe.fused_moe_method_base import (
         FusedMoEMethodBase,
