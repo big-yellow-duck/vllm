@@ -19,9 +19,9 @@ from ..reduce import reduce_split_k
 from ..types import W4A16Config
 
 
-def _unpack(word, scale, bias):
+def _unpack(word, scale, offset):
     i = fx.Int32
-    mask = i(0x0F0F0F0F)
+    mask = i(ops.NIBBLE_MASK)
     nibbles = (word & mask, word.shrui(i(4)) & mask)
     # E4M3 encodes byte values 0..15 as q * 2**-9. Scaling by 512
     # recovers two exact UINT4 codes per conversion on gfx950.
@@ -33,7 +33,9 @@ def _unpack(word, scale, bias):
             fx.as_ir_value(fx.Float32(512.0)),
             j % 2 == 1,
         )
-        pair = Vec(ops.fma2(q, scale, bias))
+        # Round the sum in FP32 before multiplying. Distributing the scale
+        # over a tiny FP16 offset can flip a BF16 rounding tie.
+        pair = (Vec(q) + offset) * scale
         values.extend([pair[0], pair[1]])
     # Reassemble adjacent low and high nibbles in MFMA operand order.
     pairs = [ops.bf16_word(values[j], values[j + 4]) for j in range_constexpr(4)]
@@ -59,9 +61,9 @@ def _build(k: int, cfg: W4A16Config):
     panels = 2 if staged and (tm in (2, 6) or tn != 4) else 1
     buffers = 2 * panels
     groups = k // GROUP
-    if groups % splits:
-        raise ValueError("W4A16 splits must divide the G256 groups")
-    count = groups // splits
+    count, extra = divmod(groups, splits)
+    if not count or (extra and not staged):
+        raise ValueError("Invalid W4A16 group partition")
     # A 16x32 panel occupies 1024 bytes and maps to one wave's 16-byte loads.
     loads_a, loads_b = -(-bm // waves), -(-bn // waves)
     a_bytes, b_bytes = loads_a * waves * 1024, loads_b * waves * 1024
@@ -100,22 +102,28 @@ def _build(k: int, cfg: W4A16Config):
         s_buf = ops.rsrc(ws, n * i(groups * 4))
         perm = fx.rocdl._blgp_attr(0)
         start = split * i(count)
-        # Swizzle pairs of 16-byte reads when copying A into LDS. The MFMA
-        # consumes the same data with the row in the low four lane bits.
+        # Give one extra G256 group to each of the first 'extra' blocks.
+        # Every staged block drains its last group outside the loop.
+        if const_expr(extra != 0):
+            front = split < i(extra)
+            start = ops.uniform(start + front.select(split, i(extra)))
+            iters = ops.uniform(front.select(i(count), i(count - 1)))
+        else:
+            iters = count - int(staged)
+        # Place the two halves of each 16-lane row in different LDS
+        # banks. The 16x16 MFMA swaps the K bits of the DMA address so
+        # both MFMA shapes use the same conflict-free read pattern.
         if const_expr(staged):
             x_row = lane // i(2) % i(16)
-            x_part = (lane // i(32)) * i(2) + ((lane % i(2)) ^ (lane // i(16) % i(2)))
+            pair = (lane % i(2)) ^ (lane // i(16) % i(2))
             if const_expr(wide):
-                strip = (part % i(2)) * i(64)
-                read_x = strip + col * i(2) + ((part // i(2)) ^ (col // i(8)))
-                read_b = strip + col + (part // i(2)) * i(16)
+                x_part = lane // i(32) * i(2) + pair
+                read_b = (part % i(2)) * i(64) + col + (part // i(2)) * i(16)
             else:
-                read_x = (
-                    (part // i(2)) * i(32)
-                    + col * i(2)
-                    + ((part % i(2)) ^ (col // i(8)))
-                )
+                x_part = pair * i(2) + lane // i(32)
                 read_b = lane
+            strip = (part % i(2)) * i(32 * span)
+            read_x = strip + col * i(2) + ((part // i(2)) ^ (col // i(8)))
         else:
             x_row, x_part = col, part
         a_src = [
@@ -145,10 +153,10 @@ def _build(k: int, cfg: W4A16Config):
                 ops.dma(a_buf, dst, a_src[t], step * i(64))
             rocdl.asyncmark()
 
-        def stage_b(panel, words, scales, biases):
+        def stage_b(panel, words, scales, offsets):
             off = i(panel % buffers * b_bytes) + tid * i(16)
             for t in range_constexpr(loads_b):
-                b = _unpack(words[t], scales[t], biases[t])
+                b = _unpack(words[t], scales[t], offsets[t])
                 ptr = ops.shared_ptr(smem_b, off + i(t * waves * 1024))
                 llvm.store(b, ptr, alignment=16)
 
@@ -200,16 +208,14 @@ def _build(k: int, cfg: W4A16Config):
                 [i(v) for v in packed[step * loads_b : (step + 1) * loads_b]]
                 for step in range_constexpr(1, 9)
             ]
-            scales, biases = [], []
+            scales, offsets = [], []
             for factor in factors:
                 scale, offset = ops.half(factor, False), ops.half(factor, True)
                 scales.append(Vec(ops.pair(scale, scale)))
-                # Both FP16 factors multiply exactly in FP32. Compute their
-                # product once per group for the packed FP32 FMA.
-                biases.append(Vec(ops.pair(offset, offset)) * scales[-1])
+                offsets.append(Vec(ops.pair(offset, offset)))
             if const_expr(staged):
                 for step in range_constexpr(panels):
-                    stage_b(step, words[step], scales, biases)
+                    stage_b(step, words[step], scales, offsets)
             ahead = []
             if const_expr(prefetch):
                 ahead.extend(load_factors(group + i(1)))
@@ -234,11 +240,13 @@ def _build(k: int, cfg: W4A16Config):
                             smem_b, step, b_bytes, wave % i(nw) * i(tn), tn, read_b
                         )
                         if const_expr(step + panels < 8):
-                            stage_b(step + panels, words[step + panels], scales, biases)
+                            stage_b(
+                                step + panels, words[step + panels], scales, offsets
+                            )
                     else:
                         av = inputs[step]
                         bv = [
-                            _unpack(words[step][u], scales[u], biases[u])
+                            _unpack(words[step][u], scales[u], offsets[u])
                             for u in range_constexpr(tn)
                         ]
                     for part_k in range_constexpr(span):
@@ -269,8 +277,7 @@ def _build(k: int, cfg: W4A16Config):
             state.extend(read_group(start))
 
         # Pipeline full groups and drain the last tile without a spurious load.
-        iters = count - int(staged)
-        if const_expr(iters > 0):
+        if const_expr(extra != 0 or count > int(staged)):
             loop = ops.loop_op(iters, state)
             with ir.InsertionPoint(loop.body):
                 iv = arith.IndexCastOp(T.i32, loop.induction_variable).result
@@ -278,7 +285,7 @@ def _build(k: int, cfg: W4A16Config):
                 scf.YieldOp(process_group(group, list(loop.inner_iter_args), staged))
             state = list(loop.results)
         if const_expr(staged):
-            state = process_group(start + i(count - 1), state, False)
+            state = process_group(start + i(iters), state, False)
         stride = 4 if splits > 1 else 2
         base = y + j(split) * j(m) * j(n) * j(stride)
         out = ops.rsrc(base, m * n * i(stride))
@@ -301,6 +308,8 @@ def _build(k: int, cfg: W4A16Config):
                 delta = (e // 4 * 8 + e % 4) * stride
                 ops.store(val, out, at, ops.uniform(n * i(delta)))
 
+    attrs = ops.MFMA_ATTRS if waves > 4 else None
+
     def launch(
         x: fx.Int64,
         w: fx.Int64,
@@ -312,7 +321,7 @@ def _build(k: int, cfg: W4A16Config):
         nb: fx.Int32,
         stream: fx.Stream,
     ):
-        kernel(x, w, s, y, m, n).launch(
+        kernel(x, w, s, y, m, n, value_attrs=attrs).launch(
             grid=(nb, mb, splits), block=(64 * waves, 1, 1), stream=stream
         )
 

@@ -74,9 +74,11 @@ def test_w4a8_rounding():
     """Exercise FP16 scale rounding, halfway ties and a zero token."""
     n, k = 32, 6656
     with torch.device("cuda"):
-        x = torch.zeros((5, k), dtype=torch.bfloat16)
-        x[:4, 0] = x.new_tensor([3, 127, 127, 2**-14])
-        x[:4, -1] = x.new_tensor([2.515625, 2.5, -3.5, 129 * 2**-29])
+        x = torch.zeros((7, k), dtype=torch.bfloat16)
+        x[:6, 0] = x.new_tensor([3, 127, 127, 2**-14, 13 * 2**-17, 61 * 2**-17])
+        x[:6, -1] = x.new_tensor(
+            [2.515625, 2.5, -3.5, 129 * 2**-29, 169 * 2**-25, -183 * 2**-25]
+        )
         # The even column sets the peak. Only odd columns have unit weight.
         packed = torch.full((n, k // 2), 0xA2, dtype=torch.uint8)
         scale = torch.full((n, k // 256), 0.125, dtype=torch.float16)
@@ -84,16 +86,61 @@ def test_w4a8_rounding():
     weights = dispatch.prepare(Layout.CDNA4_W4A8, packed, scale, offset)
     actual = _linear(x, weights, 8)
     # Rounding 3/127 to FP16 changes the first code from 106 to 107.
-    # The fourth scale rounds to a subnormal FP16 value.
-    expected = x.new_tensor([107 * 0.02362060546875, 2, -4, 2**-21, 0])
+    # Three scales are subnormal FP16 values. Multiplying by a rounded
+    # reciprocal alone gets both exact ties (6.5 and -1.5) wrong.
+    expected = x.new_tensor(
+        [107 * 0.02362060546875, 2, -4, 2**-21, 78 * 2**-24, -122 * 2**-24, 0]
+    )
     torch.testing.assert_close(
         actual, expected[:, None].expand_as(actual), atol=0, rtol=0
     )
 
 
-def test_w4a8_long_prefill():
-    """An incomplete 96x256 tile and four interleaved activation rows."""
-    m, n, k = 4097, 288, 19968
+def test_w4a8_scale_overflow():
+    """A finite BF16 peak can give an infinite FP16 scale and zero INT8 codes."""
+    from vllm.model_executor.kernels.linear.fractional_q4.amd.cdna4.w4a8 import (
+        quantize,
+    )
+
+    x = torch.ones((1, 4096), device="cuda", dtype=torch.bfloat16)
+    x[0, 0] = 2**23
+    for peak in (None, x[:, :1].float()):
+        codes, scales, sums = quantize.act_quant(x, peak)
+        assert torch.isposinf(scales).all()
+        assert torch.count_nonzero(codes) == 0
+        assert torch.count_nonzero(sums) == 0
+
+
+@pytest.mark.parametrize("m", [17, 97, 321, 4097])
+def test_w4a8_offset_cancellation(m):
+    """Apply each G256 offset before the scale, including for split K."""
+    n, k = 64, 19968
+    with torch.device("cuda"):
+        x = torch.full((m, k), 127, dtype=torch.bfloat16)
+        x[:, :2] = 1
+        # Each pair of codes (15, 14) becomes (+0.5, -0.5) before scaling.
+        # All pairs cancel, except the first pair on odd output channels.
+        packed = torch.full((n, k // 2), 0xEF, dtype=torch.uint8)
+        packed[1::2, 0] = 0xEE
+        scales = torch.full((n, k // 256), 0.1, dtype=torch.float16)
+        offsets = torch.full_like(scales, -14.5)
+    weights = dispatch.prepare(Layout.CDNA4_W4A8, packed, scales, offsets)
+    expected = x.new_zeros((m, n))
+    expected[:, 1::2] = -scales[0, 0]
+    torch.testing.assert_close(_linear(x, weights, 8), expected, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize(
+    "m,n,k",
+    [
+        (941, 448, 4096),
+        (997, 4640, 6656),
+        (1097, 4640, 6656),
+        (4097, 288, 19968),
+    ],
+)
+def test_w4a8_prefill(m, n, k):
+    """Exercise incomplete row and column tiles with different wave counts."""
     with torch.device("cuda"):
         x = torch.zeros((m, k), dtype=torch.bfloat16)
         x[:, 0] = 127
@@ -101,9 +148,11 @@ def test_w4a8_long_prefill():
         packed = torch.full((n, k // 2), 0xA2, dtype=torch.uint8)
         scale = torch.full((n, k // 256), 0.125, dtype=torch.float16)
         offset = torch.full_like(scale, -2)
+        scale[-32:] = 0.25
     weights = dispatch.prepare(Layout.CDNA4_W4A8, packed, scale, offset)
-    # The first column has zero weight and the final (odd) column has unit weight.
-    expected = x[:, -1:].expand(-1, n)
+    # Only the final input contributes. Double the last 32 output columns.
+    expected = x[:, -1:].expand(-1, n).clone()
+    expected[:, -32:] *= 2
     torch.testing.assert_close(_linear(x, weights, 8), expected, atol=0, rtol=0)
 
 
@@ -143,15 +192,21 @@ def test_shared_peak(m):
     "m,n,k",
     [
         (5, 48, 6656),
+        (16, 6656, 4096),
         (129, 48, 6656),
         (173, 144, 33280),
         (225, 208, 19968),
+        (417, 3072, 6656),
+        (449, 16400, 6656),
         (513, 16400, 2048),
+        (513, 32784, 6656),
+        (640, 208, 4096),
         (673, 3600, 19968),
+        (785, 208, 2048),
     ],
 )
 def test_w4a16_last_column_tile(m, n, k):
-    """An odd number of 16-column tiles and a strided checkpoint shard."""
+    """Strided checkpoint shards with both full and partial column tiles."""
     with torch.device("cuda"):
         x = torch.zeros((m, k), dtype=torch.bfloat16)
         x[:, -1] = (torch.arange(m) % 7 - 3) / 8
@@ -170,18 +225,27 @@ def test_w4a16_last_column_tile(m, n, k):
 
 
 @pytest.mark.parametrize("m", [1, 65])
-def test_w4a16_weight_rounding(m):
-    """BF16 weight rounding precedes the dot for both register and LDS paths."""
+@pytest.mark.parametrize(
+    "inputs, codes, scale, offset, expected",
+    [
+        # Applying the scale after the dot would give zero. Rounding each
+        # weight to BF16 first gives 11 * 0.6484375 - 13 * 0.55078125.
+        ((11, -13), 0x78, 0.1, -1.5, -0.02734375),
+        # The FP32 sum rounds to 1 or 3 before scaling. Distributing the
+        # scale across the addition gives the opposite BF16 tie result.
+        ((1, 0), 0x01, 1.00390625, 2**-24, 1.0),
+        ((0, 1), 0x30, 1.0078125, -(2**-23), 3.03125),
+    ],
+)
+def test_w4a16_weight_rounding(m, inputs, codes, scale, offset, expected):
+    """Check the order of weight rounding for both register and LDS paths."""
     n, k = 32, 4096
     with torch.device("cuda"):
         x = torch.zeros((m, k), dtype=torch.bfloat16)
-        x[:, 0] = 11
-        x[:, 1] = -13
-        packed = torch.full((n, k // 2), 0x78, dtype=torch.uint8)
-        scale = torch.full((n, k // 256), 0.1, dtype=torch.float16)
-        offset = torch.full_like(scale, -1.5)
-    weights = dispatch.prepare(Layout.CDNA4_W4A16, packed, scale, offset)
-    # Applying a common scale after the dot gives zero. Rounding each
-    # dequantized weight first gives 11 * 0.6484375 - 13 * 0.55078125.
-    expected = x.new_full((m, n), -0.02734375)
-    torch.testing.assert_close(_linear(x, weights, 16), expected, rtol=0, atol=0)
+        x[:, :2] = x.new_tensor(inputs)
+        packed = torch.full((n, k // 2), codes, dtype=torch.uint8)
+        scales = torch.full((n, k // 256), scale, dtype=torch.float16)
+        offsets = torch.full_like(scales, offset)
+    weights = dispatch.prepare(Layout.CDNA4_W4A16, packed, scales, offsets)
+    actual = _linear(x, weights, 16)
+    torch.testing.assert_close(actual, x.new_full((m, n), expected), rtol=0, atol=0)

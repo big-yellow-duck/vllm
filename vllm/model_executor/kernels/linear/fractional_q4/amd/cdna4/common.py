@@ -16,6 +16,20 @@ from flydsl.utils import env
 # Masked vector accesses use this out-of-range offset for buffers below 2 GiB.
 OOB = 0x7FFF_FFF0
 
+# FP32 values near 1.5 * 2**23 have unit spacing. For any signed
+# G256 dot (abs(dot) <= 256 * 127 * 15), adding dot to the bits of
+# this bias and reinterpreting as FP32 is exactly bias + dot.
+INT_BIAS = 1.5 * 2**23
+INT_BIAS_BITS = 0x4B400000
+ONE_BITS = 0x3F800000
+NIBBLE_MASK = 0x0F0F0F0F
+
+# On gfx950, LLVM can reserve half the VGPRs for accumulators and spill
+# the live operands of multi-wave MFMA tiles. Newer FlyDSL versions
+# already apply this hint for two or more waves per execution unit.
+MFMA_ATTRS = {"llvm.passthrough": [["amdgpu-agpr-alloc", "0"]]}
+
+
 _compiled: dict[tuple, Callable] = {}
 
 
@@ -83,12 +97,13 @@ def shared_ptr(base, offset):
 
 
 def dma(buf, dst, voff, soff):
+    # The destination and the scalar source offset are uniform per wave.
     rocdl.raw_ptr_buffer_load_async_lds(
         buf,
-        shared_ptr(uniform(dst), fx.Int32(0)),
+        shared_ptr(dst, fx.Int32(0)),
         fx.Int32(16).ir_value(),
         fx.as_ir_value(voff),
-        fx.as_ir_value(uniform(soff)),
+        fx.as_ir_value(soff),
         fx.Int32(0).ir_value(),
         aux=ir.IntegerAttr.get(T.i32, 0),
     )
@@ -111,11 +126,32 @@ def fma2(a, b, c):
     return call(T.vec(2, T.f32), "llvm.fma.v2f32", a, b, c)
 
 
+def correct_dot(dot, sums, rhs):
+    """Remove the exact integer bias, then add the G256 offset correction."""
+    # The two K terms in a 32x32x2 FP32 MFMA are ordered. Lanes 0:32
+    # supply 1 * -(1.5 * 2**23), lanes 32:64 supply sum(x) * offset.
+    # Reversing these would lose low bits near zero.
+    return rocdl.mfma_f32_32x32x2f32_(
+        T.vec(16, T.f32),
+        fx.as_ir_value(sums),
+        fx.as_ir_value(rhs),
+        llvm.bitcast(T.vec(16, T.f32), fx.as_ir_value(dot)),
+        0,
+        0,
+        fx.rocdl._blgp_attr(0),
+    )
+
+
 def loop_op(count, state):
     idx = ir.IndexType.get()
+    stop = (
+        arith.ConstantOp(idx, count)
+        if isinstance(count, int)
+        else arith.IndexCastOp(idx, fx.as_ir_value(count))
+    )
     return scf.ForOp(
         arith.ConstantOp(idx, 0).result,
-        arith.ConstantOp(idx, count).result,
+        stop.result,
         arith.ConstantOp(idx, 1).result,
         [fx.as_ir_value(v) for v in state],
     )

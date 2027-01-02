@@ -2,9 +2,9 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Triple-buffer activations in LDS and expand packed UINT4 weights in registers.
 
-Four waves split the N tile. An FP32 MFMA prologue computes the offset term
-from the activation sums, leaving only the integer dots and scales in the
-main loop. Each G256 group consumes two stages of 128 columns.
+Each wave covers one slice of the N tile. Every group consumes two
+128-column panels. Correct each integer dot with the group's fractional
+offset before applying its weight scale.
 """
 
 from functools import cache
@@ -22,6 +22,7 @@ from ...types import GROUP
 from .. import common as ops
 from ..common import uniform
 from ..reduce import reduce_split_k
+from ..types import StagedConfig
 
 
 def _swizzle(wg, mb, nb, group_m):
@@ -38,102 +39,40 @@ def _swizzle(wg, mb, nb, group_m):
     return uniform(first + local % rows), uniform(local // rows)
 
 
-def _offsets(wm, wn, groups, start, count, sx, factors, rows, lane, factor_offsets):
-    """Accumulate sum_g sx[g] * (scale[g] * offset[g]) two groups at a time."""
-    i, f = fx.Int32, fx.Float32
-    lo, hi = lane % i(32), lane // i(32)
-    voffs = []
-    for mi in range_constexpr(wm):
-        voff = (i(mi * 32 * groups) + hi * rows[mi] + lo) * i(4)
-        voffs.append((lo < rows[mi]).select(voff, i(ops.OOB)))
-
-    def fetch(idx, odd=False):
-        g = uniform(start + idx * i(2))
-        sums = [
-            ops.load(
-                sx,
-                (hi == i(0)).select(voffs[j], i(ops.OOB))
-                if const_expr(odd)
-                else voffs[j],
-                1,
-                uniform(g * rows[j] * i(4)),
-            ).bitcast(f)
-            for j in range_constexpr(wm)
-        ]
-        off = (
-            (hi == i(0)).select(lane * i(4), i(ops.OOB))
-            if const_expr(odd)
-            else lane * i(4)
-        )
-        ws = [
-            ops.load(factors, off, 1, uniform(base + g * i(128)))
-            for base in factor_offsets
-        ]
-        return sums + ws
-
-    def step(acc, data):
-        out = list(acc)
-        for ni in range_constexpr(wn):
-            word = i(data[wm + ni])
-            bias = ops.half(word, False) * ops.half(word, True)
-            for mi in range_constexpr(wm):
-                idx = mi * wn + ni
-                out[idx] = rocdl.mfma_f32_32x32x2f32_(
-                    T.vec(16, T.f32),
-                    fx.as_ir_value(data[mi]),
-                    fx.as_ir_value(bias),
-                    acc[idx],
-                    0,
-                    0,
-                    fx.rocdl._blgp_attr(0),
-                )
-        return out
-
-    pairs = (count + 1) // 2
-    acc = [fx.as_ir_value(Vec.filled(16, 0.0, f))] * (wm * wn)
-    # The 96x256 block already has 96 live FP32 accumulators per lane.
-    unroll = 7 if wm * wn == 6 else 13
-    iters = (pairs - 1) // unroll
-    if const_expr(iters > 0):
-        loop = ops.loop_op(iters, acc)
-        with ir.InsertionPoint(loop.body):
-            iv = uniform(arith.IndexCastOp(T.i32, loop.induction_variable).result)
-            data = [fetch(iv * i(unroll) + i(j)) for j in range_constexpr(unroll)]
-            fx.rocdl.sched_barrier(0)
-            cur = list(loop.inner_iter_args)
-            for part in data:
-                cur = step(cur, part)
-            scf.YieldOp([fx.as_ir_value(v) for v in cur])
-        acc = list(loop.results)
-    tail = [
-        fetch(i(j), j * 2 + 1 == count) for j in range_constexpr(iters * unroll, pairs)
-    ]
-    fx.rocdl.sched_barrier(0)
-    for part in tail:
-        acc = step(acc, part)
-    fx.rocdl.sched_barrier(0)
-    return acc
-
-
 def _dequantize(dots, acc, ws, wm, wn):
-    # End each packed accumulator here so LLVM can reuse its vector registers.
+    # Apply the offset before the weight scale so each zero group cancels.
     i, f = fx.Int32, fx.Float32
-    unbias = Vec.filled(2, -12582912.0, f)
+    high = (fx.thread_idx.x // i(32) % i(2)) == i(1)
     result = list(acc)
+    corrected = list(dots)
+    scales = [ops.half(ws[ni], False) for ni in range_constexpr(wn)]
+    offs = [
+        high.select(ops.half(ws[ni], True), f(-ops.INT_BIAS))
+        for ni in range_constexpr(wn)
+    ]
     for ni in range_constexpr(wn):
-        sc = ops.half(ws[ni], False)
-        scale = ops.pair(sc, sc)
         for mi in range_constexpr(wm):
             idx = mi * wn + ni
-            entries = []
-            d, a = Vec(dots[idx]), Vec(acc[idx])
-            for b in range_constexpr(0, 16, 2):
-                p = Vec(ops.pair(i(d[b]).bitcast(f), i(d[b + 1]).bitcast(f))) + unbias
-                v = Vec(ops.fma2(scale, p, ops.pair(a[b], a[b + 1])))
-                entries.extend([f(v[0]), f(v[1])])
+            fx.rocdl.sched_barrier(0)
+            corrected[idx] = ops.correct_dot(
+                dots[idx], i(ws[wn + mi]).bitcast(f), offs[ni]
+            )
+    for ni in range_constexpr(wn):
+        scale = Vec.from_elements([scales[ni]] * 16, f)
+        for mi in range_constexpr(wm):
+            idx = mi * wn + ni
+            updated = ops.call(
+                T.vec(16, T.f32),
+                "llvm.fma.v16f32",
+                scale,
+                corrected[idx],
+                acc[idx],
+            )
+            # Keep the packed FMAs in this group. Sinking them into the
+            # next dot loop extends the lifetime of the corrected values.
             result[idx] = llvm.InlineAsmOp(
                 T.vec(16, T.f32),
-                [fx.as_ir_value(Vec.from_elements(entries, f))],
+                [fx.as_ir_value(updated)],
                 "",
                 "=v,0",
                 has_side_effects=True,
@@ -173,27 +112,39 @@ def _store_tile(
 
 @cache
 def _build(
-    k: int, block_m: int, block_n: int, splits: int, group_m: int, stream_weights: bool
+    k: int,
+    block_m: int,
+    block_n: int,
+    splits: int,
+    group_m: int,
+    stream_weights: bool,
+    waves_n: int,
 ):
-    wm, wn = block_m // 32, block_n // 128
+    # Each wave covers the full height and an integral number of N panels.
+    wm, wn = block_m // 32, block_n // (32 * waves_n)
+    # Each wave copies 1 KiB per DMA. Four copies fill a 32x128 strip.
+    # Pad to a whole wave group, masking out any surplus copies.
+    copies = -(-4 * wm // waves_n)
+    threads = waves_n * 64
     groups = k // GROUP
     count = groups // splits
     if groups % splits or count < 2:
         raise ValueError("Staged W4A8 needs equal splits of at least two G256 groups")
     n_acc = wm * wn
-    wide = n_acc == 6
-    stage_bytes = block_m * 128
+    # Each G256 group occupies four packed loads per column tile.
+    lead = 4
+    stage_bytes = copies * waves_n * 1024
     lds_bytes = 3 * stage_bytes
     name = (
         f"fq4_w4a8_staged_k{k}_{block_m}x{block_n}"
-        f"_sk{splits}_gm{group_m}_nt{int(stream_weights)}"
+        f"_w{waves_n}_sk{splits}_gm{group_m}_nt{int(stream_weights)}"
     )
 
     @fx.struct
     class Smem:
         raw: fx.Array[fx.Uint8, lds_bytes, 16]
 
-    @flyc.kernel(name=name, known_block_size=[256, 1, 1])
+    @flyc.kernel(name=name, known_block_size=[threads, 1, 1])
     def kernel(
         p_qx: fx.Int64,
         p_qw: fx.Int64,
@@ -226,14 +177,23 @@ def _build(
         smem = uniform(i(fx.ptrtoint(raw)))
 
         # Load each 32-row strip cooperatively, including a short final strip.
-        rows, src = [], []
-        for mi in range_constexpr(wm):
-            rem = uniform(remaining - i(mi * 32))
-            cnt = uniform((rem < i(32)).select((rem > i(1)).select(rem, i(1)), i(32)))
+        def live_rows(rem):
+            return uniform((rem < i(32)).select((rem > i(1)).select(rem, i(1)), i(32)))
+
+        rows = [live_rows(uniform(live - i(mi * 32))) for mi in range_constexpr(wm)]
+        src, strides = [], []
+        for t in range_constexpr(copies):
+            if const_expr(waves_n == 4):
+                row, part = i(t * 32), wave
+            else:
+                strip = wave + i(t * waves_n)
+                row, part = (strip // i(4)) * i(32), strip % i(4)
+            rem = uniform(live - row)
+            cnt = live_rows(rem)
             own = (lo < cnt).select(lo, cnt - i(1))
-            at = i(mi * 32 * k) + ((wave * i(2) + hi) * cnt + own) * i(16)
+            at = row * i(k) + ((part * i(2) + hi) * cnt + own) * i(16)
             src.append((rem > i(0)).select(at, i(ops.OOB)))
-            rows.append(cnt)
+            strides.append(cnt)
         weight_offsets = [
             uniform((wave * i(wn) + i(ni)) * i(16 * k)) for ni in range_constexpr(wn)
         ]
@@ -244,9 +204,9 @@ def _build(
 
         def fill(stage, panel):
             base = uniform(smem + i(stage * stage_bytes))
-            for mi in range_constexpr(wm):
-                dst = base + i(mi * 4096) + wave * i(1024)
-                ops.dma(a, dst, src[mi], panel * rows[mi] * i(128))
+            for t in range_constexpr(copies):
+                dst = base + i(t * waves_n * 1024) + wave * i(1024)
+                ops.dma(a, uniform(dst), src[t], uniform(panel * strides[t] * i(128)))
             rocdl.asyncmark()
 
         def load_b(step):
@@ -264,25 +224,33 @@ def _build(
                 for base in weight_offsets
             ]
 
-        def load_scales(group):
+        def load_factors(group):
             off = uniform(group * i(128))
-            return [
+            meta = [
                 ops.load(factors, lo * i(4), 1, uniform(base + off))
                 for base in factor_offsets
             ]
 
-        # Overlap initial memory traffic with the FP32 offset term.
+            # Upper lanes supply the activation sums, lower lanes FP32 1.0.
+            for mi in range_constexpr(wm):
+                soff = uniform(group * rows[mi] * i(4) + i(mi * 32 * groups * 4))
+                raw = ops.load(sums, lo * i(4), 1, soff)
+                meta.append((hi == i(1)).select(raw, i(ops.ONE_BITS)))
+            return meta
+
+        # Prime two activation panels and the packed weight queue.
         fill(0, start * i(2))
         fill(1, start * i(2) + i(1))
-        b0, ws0 = load_b(start * i(4)), load_scales(start)
-        acc = _offsets(
-            wm, wn, groups, start, count, sums, factors, rows, lane, factor_offsets
-        )
+        b0 = []
+        for t in range_constexpr(lead):
+            b0.extend(load_b(start * i(4) + i(t)))
+        ws0 = load_factors(start)
+        acc = [fx.as_ir_value(Vec.filled(16, 0.0, fx.Float32))] * n_acc
         rocdl.wait_asyncmark(1)
         fx.rocdl.s_barrier()
 
-        init = fx.as_ir_value(Vec.filled(16, 0x4B400000, i))
-        mask = i(0x0F0F0F0F)
+        init = fx.as_ir_value(Vec.filled(16, ops.INT_BIAS_BITS, i))
+        mask = i(ops.NIBBLE_MASK)
         perm = fx.rocdl._blgp_attr(0)
 
         def unpack_b(data, part):
@@ -293,17 +261,21 @@ def _build(
                 codes.extend([word & mask, word.shrui(i(4)) & mask])
             return fx.as_ir_value(Vec.from_elements(codes, i))
 
-        def group_step(g, stage, first, last, dots, acc, b, ws):
-            next_ws = ws
+        # Only FP32 accumulators and prefetched weights cross group boundaries.
+        def group_step(g, stage, first, last, acc, b):
+            next_ws = ws0
+            queue = list(b)
+            dots = [init] * n_acc
             for half in range_constexpr(2):
                 cur = (stage + half) % 3
                 step = uniform(g * i(4) + i(half * 2))
-                b1 = load_b(step + i(1))
                 if const_expr(half == 0 and not first):
-                    next_ws = load_scales(g)
+                    next_ws = load_factors(g)
                 for sub in range_constexpr(4):
-                    if const_expr(sub == 2 and (half == 0 or not last)):
-                        b = load_b(step + i(2))
+                    # Each packed load supplies two consecutive MFMA steps.
+                    at = 2 * half + sub // 2
+                    if const_expr(sub % 2 == 1 and not last):
+                        queue.extend(load_b(step + i(sub // 2 + lead)))
                     addr = smem + lane * i(16) + i(cur * stage_bytes + sub * 1024)
                     operands = [
                         llvm.load(
@@ -316,51 +288,31 @@ def _build(
                     # Issue the next DMA after the current panel reads.
                     if const_expr(sub == 2 and not last):
                         fill((cur + 2) % 3, g * i(2) + i(half + 2))
-                    if const_expr(sub == 0 and half == 0 and not first):
-                        acc = _dequantize(dots, acc, ws, wm, wn)
-                    data = b if const_expr(sub < 2) else b1
-                    if const_expr(wide):
-                        expanded = [unpack_b(v, sub % 2) for v in data]
-                    fx.rocdl.sched_barrier(0)
+                    data = queue[at * wn : (at + 1) * wn]
                     for ni in range_constexpr(wn):
-                        w = (
-                            expanded[ni]
-                            if const_expr(wide)
-                            else unpack_b(data[ni], sub % 2)
-                        )
+                        w = unpack_b(data[ni], sub % 2)
                         for mi in range_constexpr(wm):
                             idx = mi * wn + ni
-                            old = (
-                                init
-                                if const_expr(half == 0 and sub == 0)
-                                else dots[idx]
-                            )
                             dots[idx] = rocdl.mfma_i32_32x32x32_i8_(
-                                T.vec(16, T.i32), operands[mi], w, old, 0, 0, perm
+                                T.vec(16, T.i32), operands[mi], w, dots[idx], 0, 0, perm
                             )
-                    # Bound the live LDS reads during the first 96x256
-                    # tile, before the loop owns both sets of accumulators.
-                    if const_expr(wide and first):
-                        fx.rocdl.sched_barrier(0)
+                if const_expr(half == 1):
+                    acc = _dequantize(dots, acc, next_ws, wm, wn)
                 if const_expr(half == 0 or not last):
                     rocdl.wait_asyncmark(0 if const_expr(last) else 1)
                     fx.rocdl.s_waitcnt(lgkmcnt=0)
                     fx.rocdl.s_barrier()
-            return dots, acc, b, next_ws
+            return acc, queue[lead * wn :]
 
-        def flatten(dots, acc, b, ws):
-            return [fx.as_ir_value(v) for v in (*dots, *acc, *b, *ws)]
+        def flatten(acc, b):
+            return [fx.as_ir_value(v) for v in (*acc, *b)]
 
         def unpack(vals):
-            return (
-                vals[:n_acc],
-                vals[n_acc : 2 * n_acc],
-                vals[2 * n_acc : -wn],
-                [i(v) for v in vals[-wn:]],
-            )
+            return vals[:n_acc], vals[n_acc:]
 
-        # The three-stage ring returns to its starting point every three groups.
-        state = group_step(start, 0, True, False, [init] * n_acc, acc, b0, ws0)
+        # Each G256 group advances the three-buffer ring by two panels.
+        # Use stages 2, 1, 0 so each LDS offset stays a compile-time constant.
+        state = group_step(start, 0, True, False, acc, b0)
         triples = (count - 2) // 3
         if const_expr(triples > 0):
             loop = ops.loop_op(triples, flatten(*state))
@@ -378,7 +330,7 @@ def _build(
             state = group_step(
                 uniform(start + i(idx)), 2 - t, False, idx == count - 1, *state
             )
-        result = _dequantize(state[0], state[1], state[3], wm, wn)
+        result = state[0]
         _store_tile(
             result,
             wm,
@@ -410,14 +362,14 @@ def _build(
         grid: fx.Int32,
         stream: fx.Stream,
     ):
-        kernel(qx, qw, sx, ws, m, n, mb, nb, xs, y).launch(
-            grid=(grid, splits, 1), block=(256, 1, 1), stream=stream
+        kernel(qx, qw, sx, ws, m, n, mb, nb, xs, y, value_attrs=ops.MFMA_ATTRS).launch(
+            grid=(grid, splits, 1), block=(threads, 1, 1), stream=stream
         )
 
     return launch
 
 
-def w4a8_staged(qx, xs, sx, qw, ws, config):
+def w4a8_staged(qx, xs, sx, qw, ws, config: StagedConfig):
     m, k = qx.shape
     n = qw.shape[0]
     mb, nb = -(-m // config.bm), -(-n // config.bn)
@@ -425,7 +377,14 @@ def w4a8_staged(qx, xs, sx, qw, ws, config):
         y = qx.new_empty((config.split_k, m, n), dtype=torch.float32)
     else:
         y = qx.new_empty((m, n), dtype=torch.bfloat16)
-    waves = 2 if config.bn == 256 or config.bm >= 128 else 4 if config.bm == 64 else 3
+    waves_n = config.waves_n
+    waves = (
+        2
+        if config.bn > 32 * waves_n or config.bm >= 128
+        else 4
+        if config.bm == 64
+        else 3
+    )
     ops.run(
         _build(
             k,
@@ -434,6 +393,7 @@ def w4a8_staged(qx, xs, sx, qw, ws, config):
             config.split_k,
             config.group_m,
             config.stream_weights,
+            waves_n,
         ),
         qx.device,
         qx.data_ptr(),

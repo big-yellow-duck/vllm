@@ -30,18 +30,22 @@ class StagedConfig:
 
     bm: int
     bn: int
+    waves_n: int = 4
     split_k: int = 1
     group_m: int = 8
     quant_rows: int = 1
     stream_weights: bool = False
 
     def __post_init__(self):
-        # Four N waves each consume 32-column panels.
+        # Each wave owns up to five 32x32 accumulator tiles. The three
+        # activation panels must fit in 160 KiB including DMA padding.
         if (
             min(self.bm, self.bn, self.group_m, self.split_k) < 1
             or self.bm % 32
-            or self.bn % 128
-            or self.bm * self.bn > 96 * 256
+            or not 1 <= self.waves_n <= 16
+            or self.bn % (32 * self.waves_n)
+            or self.bm * self.bn > 5 * 32 * 32 * self.waves_n
+            or 3 * -(-self.bm // (8 * self.waves_n)) * self.waves_n > 160
             or self.quant_rows not in (1, 2, 4)
         ):
             raise ValueError("Invalid W4A8 staged tile")

@@ -52,6 +52,21 @@ def _build(k: int, shared_peak: bool, nr: int):
             return f(ops.call(T.f32, "llvm.maxnum.f32", a, b))
 
         def shuffle(value, delta):
+            if const_expr(delta < 16):
+                # Rotate within each 16-lane row. Power-of-two steps keep
+                # interleaved tokens separate in both reductions.
+                return i(
+                    ops.call(
+                        T.i32,
+                        "llvm.amdgcn.update.dpp.i32",
+                        value,
+                        value,
+                        i(0x120 + delta),
+                        i(15),
+                        i(15),
+                        fx.Boolean(False),
+                    )
+                )
             index = (lane ^ i(delta)) << i(2)
             return i(ops.call(T.i32, "llvm.amdgcn.ds.bpermute", index, value))
 
@@ -86,7 +101,7 @@ def _build(k: int, shared_peak: bool, nr: int):
                 peak = maximum(peak, f(peaks[i(w * nr) + own]))
 
         scale = f(fx.Float16(maximum(peak / f(127.0), f(2.0**-24))))
-        inverse = f(1.0) / scale
+        inverse = f(ops.call(T.f32, "llvm.amdgcn.rcp.f32", scale))
         tile, r = row // i(32), row % i(32)
         left = m - tile * i(32)
         rows = (left < i(32)).select(left, i(32))
@@ -103,14 +118,22 @@ def _build(k: int, shared_peak: bool, nr: int):
                     bits = []
                     for j in range_constexpr(4):
                         v = values[turn][4 * d + j]
-                        # Correct the reciprocal at half-integer ties, including
-                        # subnormal FP16 scales. The biased FP32 mantissa then
-                        # holds the rounded signed INT8 in its low byte.
-                        q = v * inverse
-                        q = fx.math.fma(fx.math.fma(-q, scale, v), inverse, q)
-                        q = f(ops.call(T.f32, "llvm.minnum.f32", q, f(127.0)))
-                        q = maximum(q, f(-127.0))
-                        bits.append((q + f(12582912.0)).bitcast(i))
+                        # At a half-integer, the 2**-13 spacing around 1536
+                        # absorbs reciprocal error. All other BF16 / FP16
+                        # ratios near a tie are at least 1/(2 * 2047) away.
+                        q = fx.math.fma(v, inverse, f(1536.0))
+                        q = f(
+                            ops.call(
+                                T.f32,
+                                "llvm.amdgcn.fmed3.f32",
+                                q,
+                                f(1536.0 - 127.0),
+                                f(1536.0 + 127.0),
+                            )
+                        )
+                        # Round to even at 1.5 * 2**23. The low byte of the
+                        # FP32 mantissa now holds the signed INT8 code.
+                        bits.append((q + f(ops.INT_BIAS - 1536.0)).bitcast(i))
                     lo = perm(bits[1], bits[0], 0x0400)
                     hi = perm(bits[3], bits[2], 0x0400)
                     word = perm(hi, lo, 0x05040100)

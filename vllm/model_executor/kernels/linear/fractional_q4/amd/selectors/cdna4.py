@@ -15,95 +15,229 @@ def weight_layout(n: int, k: int, bits: int) -> Layout:
     return Layout.CHECKPOINT
 
 
-# Inclusive M limits and split counts. Each split covers whole G256 groups,
-# including on the 39-group down-projection shard. Larger M needs no split.
-_DRAFT_SPLITS = {
-    2048: ((48, 8), (384, 4), (512, 2)),
-    4096: ((2, 16), (48, 8), (384, 4), (768, 2)),
-    6656: ((24, 13), (192, 2)),
-    9984: ((128, 13), (512, 3)),
-    19968: ((32, 26), (128, 13), (320, 6), (512, 3), (576, 2), (768, 3), (1536, 2)),
-    33280: ((32, 26), (256, 13), (320, 5), (512, 10), (576, 2), (768, 5), (1536, 2)),
-}
+def _small_splits(m: int, n: int, k: int) -> int:
+    # The single-wave kernel needs exact partitions. Above 32 rows the
+    # staged kernel also handles a short K tail, e.g. six splits of 26 groups.
+    if k == 2048:
+        return 8 if m <= 32 else 4
+    if k == 4096:
+        if m <= 2:
+            return 16
+        return 8 if m <= 48 else 4
+    if k == 6656:
+        if m <= 32:
+            return 13 if m <= 24 or n < 16384 else 2
+        # The drafter QKV, stacked KV and gate/up widths progressively
+        # increase the number of independent column tiles.
+        if n <= 8192:
+            if n <= 4096:
+                return 13
+            return 9 if m <= 96 else 7
+        if n < 16384:
+            return 6
+        return 4 if n < 32768 else 2
+    if k == 9984:
+        return 13 if m <= 32 else 9
+    return 26 if m <= 32 else 13
 
 
-def _draft_splits(m: int, n: int, k: int) -> int:
-    partitions = _DRAFT_SPLITS[k]
-    if k == 6656 and n <= 8192:
-        partitions = ((192, 13), (1024, 2))
-    elif k == 6656 and n >= 32768:
-        partitions = ((24, 13), (128, 2))
-    for limit, count in partitions:
-        if m <= limit:
-            return count
-    return 1
+def _full_rounds(m: int, n: int, bm: int, num_cu: int) -> bool:
+    # Use a 192-column tile if it keeps at least three quarters of the CUs
+    # busy for one round. With two rounds, a square tile can leave up to
+    # one eighth of the last round empty (e.g. 15 x 32 blocks on 256 CUs).
+    blocks = -(-m // bm) * -(-n // 192)
+    if blocks <= num_cu:
+        return 4 * blocks >= 3 * num_cu
+    gap = num_cu // 8 if bm == 192 else 0
+    return 2 * num_cu - gap <= blocks <= 2 * num_cu
 
 
 def _drafter(m: int, n: int, k: int, num_cu: int) -> W4A16Config:
-    # Keep both operands in registers for short batches. Larger tiles
-    # amortize the weight expansion by sharing it across waves in LDS.
-    splits = _draft_splits(m, n, k)
-    waves_m, waves_n, tn = 2, 2, 4
-    narrow = k <= 4096 or (k == 6656 and n <= 8192)
-    large = k in (19968, 33280) or (k == 6656 and n >= 32768)
-    if m <= 32:
-        waves_m = waves_n = 1
-        tm = 1 if m <= 16 else 2
-        if m <= 2:
-            tn = 1
-        elif m <= 8 or (m <= 16 and narrow):
-            tn = 2
-    elif m <= 64 or (k <= 4096 and m <= 192):
-        tm = 2
-        if k <= 4096 and m <= 48:
-            tn = 2
-    elif m <= 96:
-        tm = 3
-    elif m <= 128:
-        tm = 4
-        if k in (6656, 33280):
-            tn = 6
-    elif (
-        (m <= 192 and k in (6656, 19968, 33280))
-        or (large and 320 < m <= 384)
-        or (512 < m <= 576 and (large or k == 4096))
-        or (k == 33280 and 640 < m <= 768)
-    ):
-        # Six M waves share a single expansion in the 192x192 tile.
-        waves_m, tm, tn = 6, 2, 6
-    elif large and (256 < m <= 320 or 576 < m <= 640):
-        # Five N waves give 250 independent column tiles at N=39936.
-        waves_n, tm, tn = 5, 10, 2
-    elif large and m > 640:
-        waves_m = tm = 4
-        # Double the column tile only if the final round of 256x256
-        # blocks would use more than half the compute units.
+    qkv = k == 6656 and n < 16384
+    stacked = qkv and n > 8192
+    narrow = qkv and n <= 4096
+    stream = (m <= 96 and (n >= 16384 or k >= 9984)) or (k <= 4096 and 16 < m <= 32)
+
+    def tile(
+        bm: int, bn: int, splits: int, *, waves_m: int = 4, waves_n: int = 2
+    ) -> W4A16Config:
+        return W4A16Config(
+            tiles_m=bm // (16 * waves_m),
+            tiles_n=bn // (16 * waves_n),
+            waves_m=waves_m,
+            waves_n=waves_n,
+            split_k=splits,
+            stream_weights=stream,
+        )
+
+    # In these two grids each wave owns one 32-row or 32-column strip.
+    def row_tile(bm: int, bn: int, splits: int) -> W4A16Config:
+        return tile(bm, bn, splits, waves_m=bm // 32)
+
+    def column_tile(bm: int, bn: int, splits: int) -> W4A16Config:
+        return tile(bm, bn, splits, waves_m=2, waves_n=bn // 32)
+
+    if m <= 128:
+        splits = _small_splits(m, n, k)
+        if m <= 32:
+            # Register-only decode. Narrow projections need more N blocks.
+            small = k <= 4096 or qkv
+            columns = 32 if m <= 8 or (m <= 16 and small) else 64
+            if m <= 2:
+                columns = 16
+            return tile(16 if m <= 16 else 32, columns, splits, waves_m=1, waves_n=1)
+        if m <= 64 or k <= 4096:
+            columns = 64 if k == 4096 and m <= 48 else 128
+            return tile(64, columns, splits, waves_m=2)
+        if m <= 96:
+            return tile(96, 128, splits, waves_m=2)
+        columns = 192 if k in (6656, 33280) and not stacked else 128
+        return tile(128, columns, splits, waves_m=2)
+
+    def prefill(splits: int) -> W4A16Config:
+        # Use wider blocks when their last round fills at least half the
+        # CUs, or when enough rounds amortize an incomplete one.
         blocks = -(-m // 256) * -(-n // 256) * splits
-        if n > 128 and (blocks - 1) % num_cu >= num_cu // 2:
-            waves_n = 4
-    elif m <= 192 or (k <= 4096 and 256 < m <= 384):
-        tm = 6
-    else:
-        waves_m, tm = 4, 4
-        if k <= 4096:
-            # Favor 128-row blocks for the narrow output projection.
-            if m <= 1152 and (k == 2048 or m <= 512 or m > 768):
-                tm = 2
-            elif m <= 1792:
-                tn = 6
-        elif (narrow and m <= 640) or 256 < m <= 384:
-            tm = 2
-        elif m <= 512 or narrow:
-            tn = 6
-    return W4A16Config(
-        tiles_m=tm,
-        tiles_n=tn,
-        split_k=splits,
-        waves_m=waves_m,
-        waves_n=waves_n,
-        stream_weights=(m <= 96 and (n >= 16384 or k >= 9984))
-        or (k <= 4096 and 16 < m <= 32),
-    )
+        filled = (blocks - 1) % num_cu + 1
+        if n > 128 and (blocks >= 4 * num_cu or 2 * filled >= num_cu):
+            return tile(256, 256, splits, waves_n=4)
+        return tile(256, 128, splits)
+
+    def fit_rows(blocks: int, splits: int, *, bn: int = 192) -> W4A16Config:
+        # Keep the same number of blocks along M. Seven wave rows cover
+        # 224 rows without padding all the way to 256. At 256 rows the
+        # wider layers can fit a round of 160-column tiles instead.
+        if m <= 224 * blocks:
+            return row_tile(224, 192, splits)
+        if bn == 160:
+            return column_tile(256, 160, splits)
+        return tile(256, 192, splits)
+
+    # Even a long query can underfill the GPU after a column split.
+    if narrow and 512 < m <= 2048:
+        if m <= 640:
+            return tile(128, 128, 4)
+        if m <= 768:
+            return row_tile(192, 192, 4)
+        if m <= 1024:
+            return fit_rows(4, 4)
+        if m <= 1536:
+            return row_tile(192, 192, 2)
+        return tile(256, 192, 2)
+
+    if m > 1024:
+        if k == 6656 and n >= 32768:
+            # The full gate/up projection has 208 or 250 column blocks.
+            # Avoid a fifth 256-row tile and its nearly empty final round.
+            if m <= 1152:
+                return row_tile(192, 192, 1)
+            if m <= 1280:
+                return column_tile(320, 160, 1)
+        if _full_rounds(m, n, 192, num_cu):
+            return row_tile(192, 192, 1)
+        if _full_rounds(m, n, 256, num_cu):
+            return tile(256, 192, 1)
+        return prefill(1)
+
+    # Attention output and its TP shard. The 16-group projection can
+    # spread work over six blocks with two or three groups per block.
+    if k <= 4096:
+        if m <= 192:
+            if k == 2048:
+                if m <= 144:
+                    return tile(64, 128, 4, waves_m=2)
+                return tile(128, 128, 4)
+            return row_tile(192, 192, 6)
+        if m <= 256:
+            return tile(128, 128, 3 if k == 2048 else 4)
+        if m <= 384:
+            if k == 2048:
+                return row_tile(192, 192, 3)
+            return tile(128, 128, 3)
+        if m <= 512:
+            return tile(128, 128, 2)
+        if m <= 768:
+            if k == 2048:
+                return column_tile(128, 160, 1)
+            if m <= 576:
+                return row_tile(192, 192, 2)
+            return fit_rows(3, 2, bn=160)
+        # Seven row blocks and 35 column blocks fill 245 CUs without
+        # splitting K. With eight row blocks the grid needs a second round.
+        if m <= 896:
+            return column_tile(128, 192, 1)
+        if k == 4096 and m <= 960:
+            return column_tile(320, 160, 2)
+        return tile(128, 128, 1)
+
+    # A stacked KV projection has more N tiles than the drafter QKV.
+    # Use fewer splits of the same 26 groups to keep its reduction small.
+    if qkv:
+        if m <= 192:
+            splits = 13 if narrow else 4 if stacked else 7
+            return row_tile(192, 192, splits)
+        if m <= 256:
+            splits = 7 if narrow else 3 if stacked else 5
+            return tile(128, 128, splits)
+        # A stacked 10,240-column KV projection has 64 blocks at
+        # width 160. One or two row tiles can fill all 256 CUs.
+        if stacked and (m <= 320 or 512 < m <= 640):
+            return column_tile(320, 160, 4 if m <= 320 else 2)
+        if m <= 384:
+            splits = 7 if narrow else 2 if stacked else 4
+            return row_tile(192, 192, splits)
+        if m <= 448 and not stacked:
+            return row_tile(224, 192, 7 if narrow else 4)
+        if narrow:
+            return tile(128, 128, 5)
+        if m > 768:
+            return fit_rows(4, 1, bn=160) if stacked else fit_rows(4, 2)
+        if stacked:
+            return tile(256, 256, 3 if m <= 512 else 2, waves_n=4)
+        if m <= 512:
+            return tile(256, 192, 4)
+        return row_tile(192, 192, 2)
+
+    gate_up = k == 6656
+    half_gate = gate_up and n < 32768
+    # The down projection and context FC have 35 column tiles at
+    # width 192. Seven splits keep 245 of the 256 CUs occupied.
+    # The gate/up projection has enough columns for fewer splits.
+    if m <= 192 or 320 < m <= 384:
+        if gate_up:
+            splits = 2 if half_gate and m <= 192 else 1
+            return row_tile(192, 192, splits)
+        if k == 9984 and m > 320:
+            return tile(128, 128, 3)
+        return row_tile(192, 192, 7)
+    if m <= 256 or 384 < m <= 512:
+        if gate_up:
+            if m <= 256 and half_gate:
+                return tile(256, 256, 3, waves_n=4)
+            if m > 448 and not half_gate:
+                return tile(128, 128, 1)
+            return fit_rows(1 if m <= 256 else 2, 1, bn=160)
+        splits = 4 if k <= 19968 and m > 384 else 9
+        return tile(256, 256, splits, waves_n=4)
+    if 512 < m <= 576 and not half_gate:
+        if gate_up:
+            return column_tile(192, 256, 1)
+        return row_tile(192, 192, 2)
+    if m <= 640:
+        # A 320-row tile avoids padding the 257 to 320 and 577 to 640 bands.
+        if k == 33280:
+            return column_tile(320, 192, 7)
+        splits = 6 if m <= 320 else 3
+        if gate_up:
+            splits = 2 if half_gate and m <= 320 else 1
+        return column_tile(320, 160, splits)
+
+    if not gate_up and 768 < m <= 960:
+        # 42 columns x three row blocks x two K partitions fill 252 CUs.
+        return column_tile(320, 160, 2)
+    if half_gate and m > 768:
+        return fit_rows(4, 1, bn=160)
+    return prefill(1 if gate_up else 3 if m <= 768 else 2)
 
 
 def _decode(m: int, n: int, k: int) -> MfmaConfig | None:
@@ -155,65 +289,88 @@ def _decode(m: int, n: int, k: int) -> MfmaConfig | None:
 
 
 def _staged(m: int, n: int, k: int) -> StagedConfig:
-    bm, bn, splits, group = 64, 128, 1, 8
-    if k == 19968:
-        if m <= 192:
-            splits = 6
-            bn = 128 if m <= 128 else 256
-        elif m <= 1024:
-            splits = 2 if 384 < m <= 640 else 3
-            if 320 < m <= 384:
-                bn = 256
-            elif m <= 288 or 576 < m <= 640:
-                bm = 96
-            elif 448 < m <= 512:
-                # Three 160-row blocks or four 128-row blocks avoid
-                # a short last round of work on the 256 CUs.
-                bm, splits = (160, 3) if m <= 480 else (128, 2)
-            elif m > 640:
-                group = 5
-        elif m > 3072:
-            bm, bn = 96, 256
-        elif m > 2304:
-            bn = 256
-        elif m > 2176:
-            bm = 96
-    elif k == 9984 and m <= 384:
-        splits = 3
-    elif k == 6656:
-        if m >= 6144 or (m >= 2560 and n > 4608):
-            bm, bn = 96, 256
-        elif n <= 8704:
-            if m <= (512 if n <= 4608 else 448):
-                splits = 2
-                if 192 < m <= 288:
-                    bm = 96
-                elif n > 4608 and m > 320:
-                    bn = 256
-            elif 896 < m <= 1152 or (n > 4608 and m > 1792):
-                bm = 96
-        elif m <= (64 if n >= 32768 else 192):
-            splits = 2
-            if m > 128:
-                bn = 256
-        elif m >= 1024:
-            bn = 256
-    elif k == 4096:
-        if m <= 768:
-            group = 32
-        elif 896 < m <= 1024:
-            bn, group = 256, 3
-    # Each wave interleaves rows for coalesced activation stores.
-    four_rows = 2048 if k == 19968 else 640
+    # Interleave up to four rows per wave for coalesced quantization stores.
+    # With 26 groups, two-row blocks keep more CUs busy through the
+    # medium-sized combined QKV and gate projections.
+    four_rows = 1536 if k == 6656 else 640
     rows = 1 if m < 256 else 2 if m < four_rows else 4
-    return StagedConfig(
-        bm=bm,
-        bn=bn,
-        split_k=splits,
-        group_m=group,
-        quant_rows=rows,
-        stream_weights=n >= 32768 and m <= 128,
-    )
+
+    def tile(
+        bm: int = 64, bn: int = 128, splits: int = 1, *, waves: int = 4, group: int = 8
+    ) -> StagedConfig:
+        return StagedConfig(
+            bm=bm,
+            bn=bn,
+            waves_n=waves,
+            split_k=splits,
+            group_m=group,
+            quant_rows=rows,
+            stream_weights=n >= 32768 and m <= 128,
+        )
+
+    if k == 19968:
+        # The down projection splits its 78 groups six, three or two ways.
+        if m <= 192:
+            return tile(64, 128 if m <= 128 else 256, 6)
+        if m <= 640:
+            splits = 3 if m <= 384 else 2
+            if m <= 288 or m > 576:
+                return tile(96, 128, splits)
+            if 320 < m <= 384 or m > 512:
+                return tile(64, 256, splits)
+            if m > 448:
+                # Three or four row tiles keep the last round full.
+                return tile(160, 128, 3) if m <= 480 else tile(128, 128, 2)
+            return tile(splits=splits)
+        if m <= 768:
+            return tile(96, 128, 3, group=3)
+        if m <= 1024:
+            return tile(64, 256, 2 if m <= 896 else 3, waves=8)
+        if m <= 2176:
+            return tile(group=4)
+        if m <= 2304:
+            return tile(96, 128, group=6)
+        return tile(64, 256)
+
+    if k == 9984 and m <= 384:
+        return tile(splits=3)
+
+    if k == 6656:
+        if n <= 8704:
+            # Separate attention and gate projections, their TP shards
+            # and the combined projection have different column counts.
+            narrow = n <= 4608
+            if m <= (512 if narrow else 320):
+                return tile(96 if 192 < m <= 288 else 64, 128, 2)
+            if narrow:
+                if 896 < m <= 1152:
+                    return tile(96)
+                return tile(64, 256 if m >= 6144 else 128)
+            if 768 < m <= 960:
+                return tile(64, 256, waves=8)
+            if 960 < m <= 1056:
+                return tile(96, 384, waves=12)
+            if 1056 < m <= 1120:
+                # 34 column blocks and seven row tiles fit a single
+                # round of combined QKV and gate on 256 CUs.
+                return tile(160, 256, waves=8, group=4)
+            if 1792 < m <= 2048:
+                return tile(96)
+            return tile(64, 256 if m > 2048 else 128)
+
+        if m <= (64 if n >= 32768 else 128):
+            return tile(splits=2)
+        if m <= 192 or m >= 1024:
+            return tile(64, 256)
+        if 256 < m <= 288 or 320 < m <= 384:
+            return tile(96, 128, group=2)
+
+    if k == 4096:
+        if m <= 768:
+            return tile(group=32)
+        if 896 < m <= 1024:
+            return tile(64, 416, waves=13)
+    return tile()
 
 
 def select_schedule(m: int, n: int, k: int, bits: int, *, num_cu: int) -> Cdna4Config:

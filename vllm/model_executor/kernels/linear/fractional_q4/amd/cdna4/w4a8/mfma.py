@@ -25,6 +25,10 @@ def _build(k: int, c: MfmaConfig):
     groups = k // GROUP
     chunk = c.groups_per_wave
     weight_ahead, activation_ahead = (4, 5) if c.rows == 32 and ns == 1 else (5, 4)
+    # Broadcast row sums via FP32 MFMA for short segments or when
+    # each 16 rows own one N tile. The 39-group TP shard is faster
+    # with the vector correction for both its split sizes.
+    broadcast = k != 9984 and (chunk < 13 or c.rows == 16 * ns)
     waves = groups // chunk
     if groups % chunk or not 1 <= waves <= 16:
         raise ValueError("W4A8 needs 1 to 16 equal segments of G256 groups")
@@ -103,8 +107,14 @@ def _build(k: int, c: MfmaConfig):
                 return ops.load(qx, a_voff, 4, row0 * i32(k) + off * rows * i32(32))
 
             def load_sums(g):
-                """Group sums of the live rows as FP32, four per quad."""
+                """Fetch the rows needed for the offset correction."""
                 g = wave * i32(chunk) + i32(g)
+                if const_expr(broadcast):
+                    base = row0 * i32(groups) + g * rows
+                    raw = ops.load(sx, l32 * i32(4), 1, base * i32(4))
+                    return (
+                        (h == i32(1)).select(raw, i32(ops.ONE_BITS)).bitcast(fx.Float32)
+                    )
                 out = []
                 for q in range_constexpr(quads):
                     base = row0 * i32(groups) + g * rows + i32(q * 8)
@@ -123,11 +133,10 @@ def _build(k: int, c: MfmaConfig):
                     out.append((ops.half(w, False), ops.half(w, True)))
                 return out
 
-            mask = i32(0x0F0F0F0F)
+            mask = i32(ops.NIBBLE_MASK)
             # INT32 sums that start at the bits of 1.5 * 2**23 read as FP32 values
             # 1.5 * 2**23 + D. That is exact here and replaces an int conversion.
-            bias = fx.as_ir_value(Vec.filled(16, 0x4B400000, fx.Int32))
-            unbias2 = Vec.filled(2, -12582912.0, fx.Float32)
+            bias = fx.as_ir_value(Vec.filled(16, ops.INT_BIAS_BITS, fx.Int32))
             no_perm = fx.rocdl._blgp_attr(0)
             n64, n32 = chunk * 4, chunk * 8
             w_q = {i: load_w(i) for i in range_constexpr(min(weight_ahead, n64))}
@@ -170,20 +179,25 @@ def _build(k: int, c: MfmaConfig):
                 sums, scales = s_q.pop(g)
                 for b in range_constexpr(ns):
                     w_scale, w_off = scales[b]
-                    w_scale2, w_off2 = (
-                        ops.pair(w_scale, w_scale),
-                        ops.pair(w_off, w_off),
-                    )
-                    d = Vec(dot[b])
+                    w_scale2 = ops.pair(w_scale, w_scale)
+                    if const_expr(broadcast):
+                        rhs = (h == i32(1)).select(w_off, fx.Float32(-ops.INT_BIAS))
+                        d = Vec(ops.correct_dot(dot[b], sums, rhs))
+                    else:
+                        d = Vec(dot[b])
+                        w_off2 = ops.pair(w_off, w_off)
+                        unbias2 = Vec.filled(2, -ops.INT_BIAS, fx.Float32)
                     for q in range_constexpr(quads):
-                        row_sum = sums[q]
                         for j in range_constexpr(0, 4, 2):
                             t = q * 4 + j
-                            lo = i32(d[t]).bitcast(fx.Float32)
-                            hi = i32(d[t + 1]).bitcast(fx.Float32)
-                            dd = Vec(ops.pair(lo, hi)) + unbias2
-                            ss = ops.pair(row_sum[j], row_sum[j + 1])
-                            v = ops.fma2(w_off2, ss, dd)
+                            if const_expr(broadcast):
+                                v = ops.pair(d[t], d[t + 1])
+                            else:
+                                lo = i32(d[t]).bitcast(fx.Float32)
+                                hi = i32(d[t + 1]).bitcast(fx.Float32)
+                                dd = Vec(ops.pair(lo, hi)) + unbias2
+                                ss = ops.pair(sums[q][j], sums[q][j + 1])
+                                v = ops.fma2(w_off2, ss, dd)
                             if const_expr(g == 0):
                                 old = Vec.filled(2, 0.0, fx.Float32)
                             else:
